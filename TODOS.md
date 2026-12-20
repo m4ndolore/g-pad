@@ -38,4 +38,30 @@
 **Priority:** P4
 **Depends on:** D10 lockdown pattern; D27 family tags.
 
+## Device
+
+### Verify takeover on OS 3.29.1.0
+
+**What:** Boot g-pad on an rM2 running OS 3.29.1.0, check the `quill: framebuffer …` line logged at `quill/src/quill_c.cpp:47`, and confirm replies draw. Then correct `quill/README.md:37-38`.
+
+**Why:** In 3.29.1.0 `EPScreenModeMap` grew from 48 to 56 bytes (per the elymas/riddle `rm2-port` notes, commit 38ed181). g-pad finds the framebuffer by hooking the QImage constructors (`quill/src/vendor_probe.cpp:101-188`), not by offset, so the shift should not matter. Two risks are untested: the vendor may build zero or two RGB32 QImages (exit 5 or 6), and elymas reports that the `swapBuffers(QRect, …)` overload g-pad uses (`vendor_probe.cpp:205-227`) reads a null buffer. That overload works for us on 3.28 and 3.29.0.153.
+
+**Context:** Do not port elymas's fix (commit 2306912). It scans a fixed offset window and comes from disassembling `libqsgepaper`, which conflicts with `quill/CLEANROOM.md`. The README line "3.29 only added symbols" holds for 3.29.0.153 only.
+
+**Effort:** S
+**Priority:** P2
+**Depends on:** A tablet on 3.29.1.0.
+
+### Cancellable suspend
+
+**What:** Make the suspend wait non-blocking. A second power press cancels the queued `systemctl suspend`, and pen and touch input stay live while it is pending.
+
+**Why:** `src/main.rs:1747-1797` blocks the loop for up to 90 s (`SUSPEND_WAIT`, `src/power.rs:110-127`) and only polls the power key. A press during that window cannot cancel the job.
+
+**Context:** x-n2o/riddle commit c2085ca does this with a `SuspendRequest` state and pauses animation timers during sleep. The same commit waits for the panel discharge timer before suspending, but its sysfs path (`/sys/bus/i2c/devices/1-0048`) is Paper Pro hardware. Whether the rM2 panel controller vetoes suspend is unverified; g-pad waits 800 ms (`main.rs:1745`). MIT, so porting with attribution is fine.
+
+**Effort:** M
+**Priority:** P3
+**Depends on:** None.
+
 ## Completed
