@@ -153,6 +153,43 @@ pub fn battery_warning(pct: u8, warned: u8) -> Option<u8> {
     BATTERY_WARN.iter().copied().filter(|&l| pct <= l).min().filter(|&l| l < warned)
 }
 
+/// Job ids of queued sleep work in `systemctl list-jobs --no-legend --plain`
+/// output: `suspend.target`, `sleep.target` and `systemd-suspend.service`.
+pub fn sleep_job_ids(list_jobs: &str) -> Vec<u32> {
+    list_jobs
+        .lines()
+        .filter_map(|line| {
+            let mut cols = line.split_whitespace();
+            let id = cols.next()?.parse().ok()?;
+            let unit = cols.next()?;
+            matches!(unit, "suspend.target" | "sleep.target" | "systemd-suspend.service").then_some(id)
+        })
+        .collect()
+}
+
+/// Cancel a suspend that logind queued but the kernel has not entered.
+/// `systemctl suspend` returns before the kernel freezes, so a press that
+/// abandons the wait must also withdraw the job; otherwise the tablet sleeps
+/// a few seconds later while the user is writing. Returns how many jobs were
+/// cancelled. Best-effort: off the tablet there is no systemctl and this is 0.
+pub fn cancel_queued_sleep() -> usize {
+    let Ok(out) = std::process::Command::new("systemctl")
+        .args(["list-jobs", "--no-legend", "--plain"])
+        .output()
+    else {
+        return 0;
+    };
+    let ids = sleep_job_ids(&String::from_utf8_lossy(&out.stdout));
+    if ids.is_empty() {
+        return 0;
+    }
+    let status = std::process::Command::new("systemctl")
+        .arg("cancel")
+        .args(ids.iter().map(u32::to_string))
+        .status();
+    if status.map(|s| s.success()).unwrap_or(false) { ids.len() } else { 0 }
+}
+
 pub fn wifi_heal() {
     let script = "for i in 1 2 3 4 5 6 7 8 9 10; do \
         state=$(nmcli -t -f GENERAL.STATE dev show wlan0 2>/dev/null | cut -d: -f2); \
@@ -249,5 +286,21 @@ mod tests {
         let t0 = Instant::now();
         assert!(!escape_window(&mut dev, Duration::from_millis(120)));
         assert!(t0.elapsed() >= Duration::from_millis(120));
+    }
+
+    /// A press that cancels the wait must also cancel the suspend logind has
+    /// already queued, or the tablet drops asleep under the user's pen a few
+    /// seconds later. Only sleep jobs are picked, never anything else queued.
+    #[test]
+    fn picks_only_queued_sleep_jobs() {
+        let out = "\
+1203 suspend.target          start waiting
+1204 systemd-suspend.service start waiting
+1205 sleep.target            start waiting
+1190 xochitl.service         start running
+";
+        assert_eq!(sleep_job_ids(out), vec![1203, 1204, 1205]);
+        assert!(sleep_job_ids("").is_empty(), "no jobs, nothing to cancel");
+        assert!(sleep_job_ids("garbage line\n").is_empty());
     }
 }

@@ -1786,7 +1786,11 @@ fn run() -> std::io::Result<()> {
                         if power::suspend_count() > count0 {
                             slept = true;
                         } else {
-                            eprintln!("g-pad: suspend did not take; press cancelled the wait");
+                            let n = power::cancel_queued_sleep();
+                            eprintln!(
+                                "g-pad: suspend did not take; press cancelled the wait \
+                                 ({n} queued sleep job(s) withdrawn)"
+                            );
                         }
                         break;
                     }
