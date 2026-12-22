@@ -1655,6 +1655,248 @@ REALITY: pr-count finding phase 1 spans this repo and gauntlet dotfiles, two PRs
 - (confidence 3/10) Codex read-only sandbox read scope on gauntlet is
   unverified; covered in practice by D10's systemd blocks.
 
+# Design review (2026-10-29)
+
+Target: this plan, after the eng review. Reviewer: /plan-design-review. Each
+item below is a design decision the user approved individually; question
+numbers continue the design review's own D-series (DR-D1 focus: all seven
+passes; DR-D2: outside voices run).
+
+## Design decisions
+
+### Parent web app: workspace (DR-D3, issue 1)
+
+```
+LAPTOP (≥ 900 px)
+┌──────────────────────────────────────────────────────────────────┐
+│ ANTHINK   [FOX ▾]                       pad: last pull 3:42 pm   │ header
+├───────────────────────┬──────────────────────────────────────────┤
+│ Chat (~380 px)        │ Lesson pane                              │
+│  tutor / you turns    │  Title · status line                     │
+│  ...                  │  Outline (numbered pages)   [Create]     │
+│                       │  Pages 1..N (preview)       [Send to pad]│
+│ [message box]         │                                          │
+└───────────────────────┴──────────────────────────────────────────┘
+secondary nav (header menu): Learners · Usage
+
+PHONE (< 900 px)
+┌──────────────────────────┐
+│ ANTHINK  [FOX ▾]  status │
+│ [ Chat | Lesson ]        │  toggle keeps scroll and draft in each view
+│ ...one view at a time... │
+└──────────────────────────┘
+```
+
+- Laptop: header (wordmark, learner switcher, pad status), chat column on the
+  left, lesson pane on the right holding the outline and then the pages.
+  Create sits beside the outline; Send to pad sits beside the verified pages.
+- Phone: Chat and Lesson are two views behind a top toggle that keeps each
+  view's state.
+- Learners and Usage live in secondary navigation, not in the workspace.
+
+### Pad lesson page: orientation (DR-D4, issue 2)
+
+- Every lesson page opens with a 32 px flush-left running head, player alias
+  then page count: `FOX · 2 OF 4`. The 64 px title follows. Templates reserve
+  about 50 px for it at the top of the body.
+- LESSONS is the first entry of the Learn menu's PRACTICE section, shown only
+  while a lesson waits for the active player.
+
+### Pad lesson page: feedback with several boxes (DR-D5, issue 3)
+
+- Each box's mark (check for YES, redo underline for ALMOST/NO) stamps beside
+  that box the moment its reply lands. Unknown leaves the box unmarked.
+- The feedback strip is written once, after every box on the page has
+  resolved. One page cheer: all YES → the YES cheer; any mix → SO CLOSE!;
+  all ALMOST/NO → TRY AGAIN!. Unknown boxes do not count toward the cheer.
+- The small grown-up line names each reopened box by question number:
+  `2 · look at the second sentence`. One line per reopened box, at most
+  three.
+- The child waits about one grade (1-4 s, boxes post together) for the cheer;
+  marks appear sooner.
+
+### Pad lesson page: HINT (DR-D6, issue 4)
+
+- HINT helps the first question in page order that is empty or reopened.
+- Successive marks give that question's hints 1, 2, 3, then repeat hint 3.
+- The hint prints in the strip's small grown-up line as `1 · hint text`,
+  replacing the previous hint; the big cheer area is untouched. Each use is
+  recorded on that box's attempt.
+
+### Parent web app: lesson status line (DR-D7, issue 5)
+
+One status line under the lesson title, always present, stage plus elapsed
+time or clock time:
+
+| Stage | Line |
+|---|---|
+| generating | `Writing page 2 of 4 · 1:12` (with Cancel) |
+| verifying | `Checking · 0:40` |
+| ready | `Ready to send` |
+| needs your eyes | `Needs your eyes` (see the review view) |
+| assigned, not pulled | `Sent · waiting for FOX's pad` |
+| downloaded | `On FOX's pad · 3:42 pm` |
+| in progress | `FOX is on page 2` |
+| done | `Finished` |
+
+- Pages appear in the lesson pane as each one renders.
+- Header pad status: `pad: last check-in 3:42 pm`, switching to a warning
+  after 24 h without a pull or after a 401.
+- The pad acknowledges a completed download on its next pull (one field);
+  page progress comes from the progress route (eng D24).
+
+### Parent web app: needs your eyes (DR-D8, issue 6)
+
+- Each issue is shown on its page, beside the question it concerns: the
+  question, the expected answer, the hints, and the checker's concern in one
+  sentence.
+- Actions per issue: `Edit and recheck` (inline edit, then verify runs on that
+  page) and `Fix in chat` (opens chat with the issue quoted).
+- "No independent checker available" (eng D27) is its own sentence with
+  `Retry check`, separate from content issues.
+- Send to pad stays disabled, with its reason shown next to it, until
+  verification passes. There is no "Send anyway".
+
+### Pad lesson page: offline and slow grading (DR-D9, issue 7)
+
+| Case | Box | Cheer (child) | Grown-up line | Then |
+|---|---|---|---|---|
+| offline at DONE | no mark | `SAVED!` with a star | `We'll check it when the pad is online. Results show in the app.` | next page deals (outbox) |
+| grader timeout | no mark, ink kept | `SAVED!` | `The checker was slow. Press DONE to try again.` | page stays; DONE resends unresolved boxes |
+
+This replaces the plan's "SAVED! WE'LL CHECK IT SOON" (plan line 193).
+
+### Parent web app: first run and empty states (DR-D10, issue 8)
+
+- First run asks for one learner before chat opens: name, age band, reading
+  level, interests, and the pad player, chosen from the pad roster's names
+  (eng D7). The form is the whole screen; nothing else is reachable yet.
+- Empty lesson pane: `No lessons for FOX yet. Describe one in chat, for
+  example: a four-page shark reading lesson.`
+- Empty Usage: `No model calls yet. They appear here after the first lesson.`
+
+### Lesson completion: per-page outcomes (DR-D11, issue 9; refines eng D24)
+
+- Each page reports one outcome: `answered` (every graded box YES and every
+  tick group answered), `drawn` (Draw and label returned SEEN), or `skipped`
+  (NEW). A drawing page is done on SEEN.
+- Lesson status line: `Finished` when no page was skipped;
+  `Finished · 2 of 4 pages skipped` otherwise. Skipped pages stay listed in
+  the lesson pane with `Send again`, which re-deals only those pages.
+- The progress route (eng D24) carries this outcome instead of done/skipped.
+
+### Who reads the page (DR-D12, issue 10)
+
+- For the 4-5 age band, lessons are written to be heard: the generation
+  prompt states that an adult reads the passage and questions aloud. Send to
+  pad shows `Read this page aloud with FOX` for that band.
+- Ages 6-8 work alone; the prompt writes for independent reading.
+
+### Journey storyboard (record of approved behavior)
+
+```
+STEP | WHO    | DOES                               | FEELS            | SPECIFIED BY
+-----|--------|------------------------------------|------------------|----------------------------
+1    | parent | opens app first time               | curious, unsure  | DR-D10 learner-first form
+2    | parent | describes a lesson in chat         | hopeful          | DR-D3 workspace
+3    | parent | reads outline, presses Create      | committed        | DR-D3 Create beside outline
+4    | parent | waits minutes                      | patient if shown | DR-D7 "Writing page 2 of 4 · 1:12"
+5    | parent | checks pages, fixes a word         | in control       | eng D22 re-verify, DR-D8
+6    | parent | sends to pad                       | done, trusting   | DR-D7 "On FOX's pad · 3:42 pm"
+7    | child  | sees LESSONS first in Learn        | "this is mine"   | DR-D4 LESSONS first, FOX head
+8    | child  | reads (or hears) and writes        | focused          | DR-D12 read-aloud 4-5
+9    | child  | marks HINT when stuck              | helped           | DR-D6 first open question
+10   | child  | presses DONE                       | eager, then proud| DR-D5 marks, then one cheer
+11   | child  | redoes one box                     | not punished     | eng D23 only that box reopens
+12   | child  | finishes or skips pages            | relieved         | DR-D11 per-page outcomes
+13   | parent | sees "Finished · 1 of 4 skipped"   | informed         | DR-D11, DR-D7
+```
+
+Time horizons: first 5 seconds, the child sees their name-animal and page
+count (DR-D4); first 5 minutes, marks land where answers are (DR-D5); over
+months, the parent trusts that nothing unchecked reaches the child (DR-D8).
+
+### Parent web app: visual direction (DR-D13, issue 11)
+
+The web app uses the pad's system (`docs/ux-vignelli.md`) so app and page read
+as one product. Mode: OPERATE.
+
+- Type: Arimo, self-hosted (the Liberation Sans metric twin), flush-left. Two
+  sizes per screen: 16 px body and labels, 32 px titles. Tabular numerals for
+  times and counts.
+- Color as CSS variables: `--ink` black, `--paper` warm paper, `--rule` gray,
+  `--signal` blue for actions and the active state, `--danger` vermilion for
+  destructive confirmation only. Exact values are set once in `tutor/` and
+  checked for 4.5:1 body contrast.
+- Structure: 2 px major rules and 1 px minor rules, ruled rows for lists. No
+  cards, shadows, gradients, decorative icons or emoji.
+- Header: the `ANTHINK` typographic wordmark, matching the boot card.
+- Browser surfaces (focus ring, selection, caret, scrollbars) are themed from
+  these variables.
+- Copy is utility language. Warmth comes from plain sentences and white space.
+
+### Lesson page scale by age band (DR-D14, issue 12)
+
+| Age band | Passage and question text | Words per page | Answer box height | Gap between boxes |
+|---|---|---|---|---|
+| 4-5 | 56 px, line height 1.5 | 40 max | 200 px min | 36 px |
+| 6-8 | 44 px, line height 1.5 | 90 max | 160 px min | 36 px |
+
+- The 32 px running head (DR-D4) and 64 px title keep the pad's UI sizes.
+- Content that does not fit the body (above the feedback strip, eng C5) moves
+  to a new page; nothing is ever shrunk to fit. The renderer fails a page that
+  overflows, and its tests render the longest allowed content per band.
+- Sizes are confirmed once on the rM2 with a real child's handwriting before
+  the templates are final.
+
+### Lesson page reading typeface (DR-D15, issue 13)
+
+- Passages and questions are set in Andika (SIL, OFL license), bundled with
+  the renderer: single-storey a and g, distinct I, l and 1.
+- The running head, title and pad-drawn footer stay Liberation Sans. This is
+  the one exception to the pad's one-face rule, made for early readers.
+
+### Lesson page pictures (DR-D16, issue 14)
+
+- One picture slot per page, directly under the title: full body width, at
+  most 35% of body height. Text and boxes start below it.
+- Pictures are black line art on white, 3 px strokes, no gray fills (the
+  pad's `blit_gray` treats pixels ≥ 250 as paper).
+- A picture that fails verify is dropped; the page re-renders without the
+  slot and the parent sees `Picture removed` on that page. The lesson is not
+  blocked.
+
+### Design source of truth (DR-D17, issue 15)
+
+- The first build task writes `tutor/DESIGN.md`, collecting DR-D3 to DR-D16
+  (web tokens and type, page scales, typefaces, picture slot, feedback and
+  HINT rules) and citing `docs/ux-vignelli.md` for pad conventions. Templates
+  and the web app read their numbers from it.
+
+### Lesson page footer with HINT (DR-D18, issue 16)
+
+- NEW, MENU and DONE keep today's size and place (22% wide, 8% tall,
+  `sheet.rs:995-1012`). Four boxes at 22% need 88% of the width; only 84%
+  lies inside the 8% margins, so HINT does not join the row.
+- HINT is its own box at the left margin, 22% wide and 6% tall, directly above
+  the footer row. On lesson pages the feedback strip's bottom edge moves up by
+  that band; the strip still starts at `feedback_y()` (70% height).
+- The pad draws HINT (eng D13); templates leave its band blank, and the web
+  preview overlays it with the footer.
+
+### Parent web app: page preview and editing (DR-D19, issue 17)
+
+- Phone Lesson view shows one page per screen with page dots and
+  next/previous; pinch or double-tap zooms the page image.
+- `Edit text` opens a bottom sheet of labelled HTML fields: passage, each
+  question, its expected answer, its three hints. Saving re-renders the page
+  and runs verify on it (eng D22).
+- Laptop shows the same fields in the lesson pane beside the page image.
+- The page image always carries the pad-drawn overlays (footer, HINT,
+  feedback strip) so the preview matches the tablet.
+
+<!-- design-decisions-end -->
+
 ## GSTACK REVIEW REPORT
 
 | Review | Trigger | Why | Runs | Status | Findings |
