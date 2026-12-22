@@ -85,9 +85,13 @@ Both pages name their book in small grey type under the prompt.
 **SPEED RACE** (a GAMES entry) is ten tick-box questions against the clock,
 at the player's level: QUICK SUMS (a sum with three answers to tick, drawn
 from what the level is learning, down to `77 - 2` and `4 x 10`) with one to
-three shape questions among them (FIND THE SHAPE before reading, NAME THE
-SHAPE after). The header counts `3 / 10` over a bar of ten cells, the done
-ones filled.
+four shape questions among them (FIND THE SHAPE before reading, NAME THE
+SHAPE after). Each shape and arithmetic fact appears at most once per race.
+Swapping the numbers in addition or multiplication counts as the same fact.
+Level 1 uses all four shapes and the six addition facts within five.
+On NEW, the last five questions stay out of the first five slots. From level
+2 up, all sums are fresh compared with the previous race. The header counts
+`3 / 10` over a bar of ten cells, with completed cells filled.
 
 Every tick is marked on the tablet and deals at once: a right tick the next
 question, a wrong one TRY AGAIN under the ticked box, on the same question.

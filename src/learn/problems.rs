@@ -258,33 +258,85 @@ fn sum_options(answer: u32, op: Op, b: u32, rng: &mut Rng) -> [u32; 3] {
 /// Questions in a race.
 pub const RACE_LEN: usize = 10;
 
+/// The target of a tick-box question, independent of the three choices.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Fact {
+    Shape(Shape),
+    Sum(u32, Op, u32),
+}
+
+impl Fact {
+    fn sum(a: u32, op: Op, b: u32) -> Self {
+        if matches!(op, Op::Add | Op::Mul) && a > b {
+            Self::Sum(b, op, a)
+        } else {
+            Self::Sum(a, op, b)
+        }
+    }
+
+    fn of(q: &Problem) -> Self {
+        match q.kind {
+            Kind::FindShape { target, .. } | Kind::NameShape { shape: target, .. } => Self::Shape(target),
+            Kind::QuickSum { a, op, b, .. } => Self::sum(a, op, b),
+            _ => unreachable!("only tick-box questions in a race"),
+        }
+    }
+}
+
 /// A race: `RACE_LEN` tick-box questions at `level`, mostly quick sums with
 /// a few shapes, in a shuffled order. Every one is marked on the tablet.
-pub fn race(level: u8, rng: &mut Rng) -> Vec<Problem> {
+pub fn race(level: u8, rng: &mut Rng, previous: &[Problem]) -> Vec<Problem> {
+    let recent: Vec<_> = previous.iter().rev().map(Fact::of).collect();
     let level = level.clamp(MIN_LEVEL, MAX_LEVEL);
-    // Before reading, a shape is found, not named.
-    let shape_act = if level <= 1 { Activity::FindShape } else { Activity::NameShape };
     let shapes = match level {
-        1 | 2 => 3,
+        1 => 4,
+        2 => 3,
         3 | 4 => 2,
         _ => 1,
     };
-    let mut qs: Vec<Problem> = (0..RACE_LEN)
-        .map(|k| problem_for(if k < shapes { shape_act } else { Activity::QuickSums }, level, rng))
-        .collect();
-    for i in (1..qs.len()).rev() {
-        qs.swap(i, rng.range(0, i as u32) as usize);
+    let mut pool = shapes_for(level).to_vec();
+    let mut qs = Vec::with_capacity(RACE_LEN);
+    // Draw without replacement, preferring shapes missing from the last race.
+    rng.shuffle(&mut pool);
+    pool.sort_by_key(|&shape| recent.contains(&Fact::Shape(shape)));
+    for target in pool.into_iter().take(shapes) {
+        qs.push(shape_question(level, target, level == 1, rng));
     }
+
+    // Level one has exactly six addition facts within five, ignoring order.
+    // Deal them directly so even the last one needs no lucky random draw.
+    if level == 1 {
+        for a in 1..=2 {
+            for b in a..=5 - a {
+                let (a, b) = if rng.range(0, 1) == 0 { (a, b) } else { (b, a) };
+                qs.push(sum_question((a, Op::Add, b), rng));
+            }
+        }
+    } else {
+        let mut seen = recent.clone();
+        while qs.len() < RACE_LEN {
+            let (a, op, b) = quick_sum(level, rng);
+            let key = Fact::sum(a, op, b);
+            if !seen.contains(&key) {
+                seen.push(key);
+                qs.push(sum_question((a, op, b), rng));
+            }
+        }
+    }
+    rng.shuffle(&mut qs);
+    // Small pools force some overlap. Keep the most recent half out of
+    // the opening half, preserving the shuffle within each group.
+    let last = &recent[..recent.len().min(RACE_LEN / 2)];
+    qs.sort_by_key(|q| last.contains(&Fact::of(q)));
     qs
 }
 
 /// A shape and three distinct options holding it, shuffled. Square and
 /// rectangle never share a question before level 3: telling them apart is
 /// its own lesson.
-fn shape_options(level: u8, rng: &mut Rng) -> (Shape, [Shape; 3]) {
+fn shape_question(level: u8, target: Shape, find: bool, rng: &mut Rng) -> Problem {
     let pool = shapes_for(level);
     let pick = |rng: &mut Rng| pool[rng.range(0, pool.len() as u32 - 1) as usize];
-    let target = pick(rng);
     let clash = |a: Shape, b: Shape| {
         a == b || (level <= 2 && matches!((a, b), (Shape::Square, Shape::Rectangle) | (Shape::Rectangle, Shape::Square)))
     };
@@ -303,7 +355,16 @@ fn shape_options(level: u8, rng: &mut Rng) -> (Shape, [Shape; 3]) {
     for i in (1..3).rev() {
         options.swap(i, rng.range(0, i as u32) as usize);
     }
-    (target, options)
+    if find {
+        Problem { kind: Kind::FindShape { target, options }, prompt: target.find_prompt() }
+    } else {
+        Problem { kind: Kind::NameShape { shape: target, options }, prompt: "WHAT SHAPE IS THIS?" }
+    }
+}
+
+fn sum_question((a, op, b): (u32, Op, u32), rng: &mut Rng) -> Problem {
+    let options = sum_options(apply(a, op, b), op, b, rng);
+    Problem { kind: Kind::QuickSum { a, op, b, options }, prompt: "MARK THE ANSWER" }
 }
 
 /// Cells in a shape scene: four across, three down.
@@ -723,6 +784,11 @@ impl Rng {
     fn next(&mut self) -> u32 {
         self.0 = self.0.wrapping_mul(1664525).wrapping_add(1013904223);
         self.0 >> 8
+    }
+    fn shuffle<T>(&mut self, items: &mut [T]) {
+        for i in (1..items.len()).rev() {
+            items.swap(i, self.range(0, i as u32) as usize);
+        }
     }
     /// Uniform in `lo..=hi`.
     pub fn range(&mut self, lo: u32, hi: u32) -> u32 {
@@ -1442,19 +1508,12 @@ fn problem_for(act: Activity, level: u8, rng: &mut Rng) -> Problem {
             let shown = rng.range(cycle.len() as u32 + 1, 7);
             Problem { kind: Kind::ShapePattern { cycle, shown }, prompt: "DRAW WHAT COMES NEXT" }
         }
-        Activity::NameShape => {
-            let (shape, options) = shape_options(level, rng);
-            Problem { kind: Kind::NameShape { shape, options }, prompt: "WHAT SHAPE IS THIS?" }
+        Activity::NameShape | Activity::FindShape => {
+            let pool = shapes_for(level);
+            let target = pool[rng.range(0, pool.len() as u32 - 1) as usize];
+            shape_question(level, target, act == Activity::FindShape, rng)
         }
-        Activity::FindShape => {
-            let (target, options) = shape_options(level, rng);
-            Problem { kind: Kind::FindShape { target, options }, prompt: target.find_prompt() }
-        }
-        Activity::QuickSums => {
-            let (a, op, b) = quick_sum(level, rng);
-            let options = sum_options(apply(a, op, b), op, b, rng);
-            Problem { kind: Kind::QuickSum { a, op, b, options }, prompt: "MARK THE ANSWER" }
-        }
+        Activity::QuickSums => sum_question(quick_sum(level, rng), rng),
         Activity::DrawShape => {
             use Shape::*;
             let pool: &[Shape] = if level <= 2 { &[Circle, Triangle, Square, Rectangle] } else { &[Triangle, Square, Rectangle, Pentagon, Hexagon] };
@@ -2080,15 +2139,63 @@ mod tests {
         }
     }
 
+    fn race_key(q: &Problem) -> String {
+        match q.kind {
+            Kind::QuickSum { a, op: op @ (Op::Add | Op::Mul), b, .. } =>
+                format!("{}{}{}", a.min(b), op.glyph(), a.max(b)),
+            Kind::QuickSum { a, op, b, .. } => format!("{a}{}{b}", op.glyph()),
+            Kind::FindShape { target, .. } | Kind::NameShape { shape: target, .. } =>
+                target.name().to_string(),
+            _ => panic!("unexpected race question"),
+        }
+    }
+
+    #[test]
+    fn race_never_repeats_a_fact_or_shape_even_with_different_choices() {
+        for level in 1..=MAX_LEVEL {
+            let mut rng = Rng::new(7);
+            for _ in 0..256 {
+                let qs = race(level, &mut rng, &[]);
+                let mut seen = Vec::new();
+                for q in &qs {
+                    let key = race_key(q);
+                    assert!(!seen.contains(&key), "level {level} repeated {key}");
+                    seen.push(key);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn replay_keeps_recent_questions_out_of_the_opening_half() {
+        for level in 1..=MAX_LEVEL {
+            let mut rng = Rng::new(7);
+            let mut previous = race(level, &mut rng, &[]);
+            for _ in 0..32 {
+                let qs = race(level, &mut rng, &previous);
+                assert_eq!(qs.len(), 10);
+                if level > 1 {
+                    for q in qs.iter().filter(|q| matches!(q.kind, Kind::QuickSum { .. })) {
+                        assert!(!previous.iter().any(|old| race_key(old) == race_key(q)));
+                    }
+                }
+                for q in &qs[..5] {
+                    assert!(!previous[5..].iter().any(|old| race_key(old) == race_key(q)));
+                }
+                previous = qs;
+            }
+        }
+    }
+
     #[test]
     fn a_race_is_ten_tick_boxes_at_the_level() {
         for level in 1..=MAX_LEVEL {
             let mut rng = Rng::new(level as u32);
-            let qs = race(level, &mut rng);
+            let qs = race(level, &mut rng, &[]);
             assert_eq!(qs.len(), RACE_LEN);
             assert!(qs.iter().all(|q| q.choice_answer().is_some()), "every race question is marked here");
             let shapes = qs.iter().filter(|q| matches!(q.kind, Kind::NameShape { .. } | Kind::FindShape { .. })).count();
-            assert!((1..=3).contains(&shapes), "{shapes} shapes at level {level}");
+            assert_eq!(shapes, match level { 1 => 4, 2 => 3, 3 | 4 => 2, _ => 1 });
             if level == 1 {
                 assert!(!qs.iter().any(|q| matches!(q.kind, Kind::NameShape { .. })), "no reading before level 2");
             }
