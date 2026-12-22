@@ -4,6 +4,7 @@
 #   Usage:  ./scripts/rm2-doctor.sh                      # finds the tablet itself
 #           RM_HOST=192.168.1.42 ./scripts/rm2-doctor.sh # or tell it where to look
 #
+# Set RM_VERIFY_USB_KEY=1 to require the host key saved for 10.11.99.1.
 # Read-only: it looks, reports, and prints the exact command that fixes each
 # thing it finds. It never changes the tablet.
 #
@@ -24,6 +25,11 @@ WORK="$(mktemp -d)"
 SSH_OPTS=(-o HostKeyAlgorithms=ssh-ed25519,ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa
           -o ControlMaster=auto -o "ControlPath=$WORK/ssh-ctrl" -o ControlPersist=60
           -o ConnectTimeout=10)
+# On Wi-Fi, explicitly pin the tablet identity previously learned over USB.
+# An unknown or changed USB key must stop the connection before authentication.
+if [ "${RM_VERIFY_USB_KEY:-0}" = 1 ]; then
+    SSH_OPTS+=(-o "HostKeyAlias=$USB_HOST" -o StrictHostKeyChecking=yes -o UpdateHostKeys=no)
+fi
 rm_ssh() { ssh -n "${SSH_OPTS[@]}" "root@$RM_HOST" "$@"; }
 # `set -e` is in force inside the trap: a failing `ssh -O exit` (no control
 # master, or no ssh at all) would abort cleanup before the temp dir is removed
@@ -130,18 +136,13 @@ EOF
 [ -n "$RM_HOST" ] || discover
 
 say "Reaching root@$RM_HOST"
-if ! rm_ssh true 2>/dev/null; then
+if ! rm_ssh true; then
     cat >&2 <<EOF
-  something is listening at $RM_HOST, but SSH as root did not go through.
-
-  If it asked for a password, this machine's key is not installed yet — the
-  installer does that for you, and the password is on the tablet under
-  Settings > General > Help > Copyrights and licenses (GPLv3 Compliance):
-
-    curl -fsSL https://github.com/m4ndolore/g-pad/releases/latest/download/install.sh | RM_HOST=$RM_HOST bash
-
-  If it hung up on you, clear a stale host key and retry:
-    ssh-keygen -R $RM_HOST
+  SSH to root@$RM_HOST failed. See the error above.
+  For a connection error, check the USB link or use the IP on SYSTEM > WI-FI.
+  If SSH asks for a password, open SYSTEM > POWER > LEAVE TO STOCK UI.
+  In Settings > Help > Copyrights and licenses, scroll to the bottom of
+  GPLv3 Compliance for the root password.
 EOF
     exit 1
 fi

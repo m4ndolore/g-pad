@@ -15,6 +15,7 @@
 #
 # Options, as environment variables or flags:
 #   RM_HOST=192.168.1.42        tablet on your Wi-Fi (Settings > Wi-Fi shows the IP)
+#   RM_VERIFY_USB_KEY=1        require the SSH identity saved for 10.11.99.1
 #   ANTHINK_VERSION=v0.2.0      pin a release (default: the latest)
 #   ANTHINK_BUNDLE=<dir>        install a local build instead of downloading
 #   --uninstall                 disable the boot unit and put the stock UI back
@@ -62,6 +63,11 @@ WORK="$(mktemp -d)"
 SSH_OPTS=(-o HostKeyAlgorithms=ssh-ed25519,ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa
           -o ControlMaster=auto -o "ControlPath=$WORK/ssh-ctrl" -o ControlPersist=300
           -o ConnectTimeout=10)
+# On Wi-Fi, explicitly pin the tablet identity previously learned over USB.
+# An unknown or changed USB key must stop the connection before authentication.
+if [ "${RM_VERIFY_USB_KEY:-0}" = 1 ]; then
+    SSH_OPTS+=(-o "HostKeyAlias=$USB_HOST" -o StrictHostKeyChecking=yes -o UpdateHostKeys=no)
+fi
 rm_ssh()       { ssh -n "${SSH_OPTS[@]}" "root@$RM_HOST" "$@"; }
 rm_ssh_stdin() { ssh "${SSH_OPTS[@]}" "root@$RM_HOST" "$@"; }
 cleanup() { [ -n "$RM_HOST" ] && ssh "${SSH_OPTS[@]}" -O exit "root@$RM_HOST" 2>/dev/null || true; rm -rf "$WORK"; }
@@ -112,16 +118,33 @@ fi
 note "using root@$RM_HOST"
 
 # --- 2. this machine's key on the tablet -------------------------------------
-if ! ssh -n "${SSH_OPTS[@]}" -o BatchMode=yes "root@$RM_HOST" true 2>/dev/null; then
+# Let SSH verify a new host interactively. Only an authentication rejection
+# calls for installing a key. Keep transport and host identity errors visible.
+if ! LC_ALL=C ssh -n "${SSH_OPTS[@]}" -o PreferredAuthentications=publickey \
+        "root@$RM_HOST" true 2>"$WORK/login.err"; then
+    if ! grep -Fq "root@$RM_HOST: Permission denied (" "$WORK/login.err"; then
+        cat "$WORK/login.err" >&2
+        if [ "${RM_VERIFY_USB_KEY:-0}" = 1 ] && grep -q 'Host key verification failed' "$WORK/login.err"; then
+            die "Could not verify $RM_HOST against the saved USB key. Check the tablet address and verify its identity over USB."
+        fi
+        die "SSH could not reach or verify $RM_HOST. Check the connection and address. For Wi-Fi, set RM_HOST to the IP on SYSTEM > WI-FI."
+    fi
     say "Installing your SSH key"
     if ! ls "$HOME"/.ssh/id_*.pub >/dev/null 2>&1; then
         note "no SSH key on this machine yet; making one"
         ssh-keygen -q -t ed25519 -N '' -f "$HOME/.ssh/id_ed25519"
     fi
-    note "the tablet's password is under Settings > Help > Copyrights and licenses,"
-    note "at the bottom of the GPLv3 Compliance page. Type it once:"
-    ssh-copy-id "${SSH_OPTS[@]}" "root@$RM_HOST" >/dev/null 2>&1 \
-        || die "could not log in to root@$RM_HOST. If ssh hung up on you, run: ssh-keygen -R $RM_HOST"
+    command -v ssh-copy-id >/dev/null || die "this machine has no ssh-copy-id"
+    note "On Anthink, open SYSTEM > POWER > LEAVE TO STOCK UI, or hold five fingers on the screen."
+    note "Find the root password in Settings > Help > Copyrights and licenses > GPLv3 Compliance."
+    note "Scroll to the bottom. Type the password only at the SSH password prompt."
+    if [ -t 0 ] && [ -t 1 ]; then
+        IFS= read -r -p "   Press Return when you have the password ready. " REPLY
+    elif [ -t 1 ]; then
+        ask "   Press Return when you have the password ready. "
+    fi
+    ssh-copy-id "${SSH_OPTS[@]}" "root@$RM_HOST" \
+        || die "could not install the SSH key on root@$RM_HOST. See the SSH error above."
 fi
 
 # --- uninstall ----------------------------------------------------------------
