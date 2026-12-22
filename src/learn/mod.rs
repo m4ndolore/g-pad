@@ -318,8 +318,12 @@ impl Session {
     }
 
     fn new_race(&mut self) -> Page {
+        let previous = match &self.page {
+            Page::Race(r) => &r.questions[..(r.at + 1).min(r.questions.len())],
+            _ => &[],
+        };
         Page::Race(Race {
-            questions: problems::race(self.ladder.level, &mut self.rng),
+            questions: problems::race(self.ladder.level, &mut self.rng, previous),
             at: 0,
             misses: 0,
             started: std::time::Instant::now(),
