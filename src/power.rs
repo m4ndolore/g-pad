@@ -44,7 +44,7 @@ impl PowerButton {
 
     pub fn sleep_until_wake(&mut self, stopping: impl Fn() -> bool) {
         let grabbed = self.grabbed;
-        wait_for_wake(|| stopping() || self.drain_pressed(), grabbed, suspend_count, || {
+        let pending = wait_for_wake(|| stopping() || self.drain_pressed(), grabbed, suspend_count, || {
             // The takeover wrapper inhibits ambient sleep. This request is intentional.
             let result = std::process::Command::new("systemctl")
                 .args(["--check-inhibitors=no", "suspend"])
@@ -53,6 +53,10 @@ impl PowerButton {
                 eprintln!("g-pad: suspend request failed: {result:?}");
             }
         }, std::thread::sleep);
+        if pending {
+            let n = cancel_queued_sleep();
+            eprintln!("g-pad: press came before the suspend; {n} queued sleep job(s) withdrawn");
+        }
     }
 
     /// True if a power-key press (value 1) was seen since the last drain.
@@ -135,13 +139,16 @@ pub const SUSPEND_WAIT: std::time::Duration = std::time::Duration::from_secs(90)
 
 /// A kernel resume can be background work. Keep the sleep card in place
 /// and leave Wi-Fi alone until the power key actually arrives.
+///
+/// Returns true when it exits while its last suspend request has not been
+/// seen to complete, so logind may still hold the job.
 fn wait_for_wake(
     mut should_exit: impl FnMut() -> bool,
     grabbed: bool,
     mut count: impl FnMut() -> u64,
     mut suspend: impl FnMut(),
     mut pause: impl FnMut(Duration),
-) {
+) -> bool {
     let poll = Duration::from_millis(400);
     let mut delay = Duration::from_secs(2);
     loop {
@@ -152,19 +159,27 @@ fn wait_for_wake(
         // Count polling intervals, so time spent asleep cannot use up the
         // teardown budget. A press also works if suspend_stats is missing.
         let mut waited = Duration::ZERO;
+        let mut resumed = false;
         while waited < SUSPEND_WAIT {
             pause(poll);
             waited += poll;
             if should_exit() {
-                return;
+                // The press that wakes us can land before suspend_stats
+                // moves. Look once more before calling it a cancellation.
+                if count() > before {
+                    return false;
+                }
+                pause(poll);
+                return grabbed && count() <= before;
             }
             if count() > before {
+                resumed = true;
                 break;
             }
         }
         // Without the grab logind owns suspend. Never compete with it.
         if !grabbed {
-            return;
+            return false;
         }
         // Allow a late key event to catch up. Back off on repeated immediate
         // resumes so a noisy wake source can't hammer logind and the battery.
@@ -173,7 +188,7 @@ fn wait_for_wake(
         while !remaining.is_zero() {
             pause(poll.min(remaining));
             if should_exit() {
-                return;
+                return !resumed;
             }
             remaining = remaining.saturating_sub(poll);
         }
@@ -212,6 +227,43 @@ fn is_charging(status: &str) -> bool {
 /// the last level already shown.
 pub fn battery_warning(pct: u8, warned: u8) -> Option<u8> {
     BATTERY_WARN.iter().copied().filter(|&l| pct <= l).min().filter(|&l| l < warned)
+}
+
+/// Job ids of queued sleep work in `systemctl list-jobs --no-legend --plain`
+/// output: `suspend.target`, `sleep.target` and `systemd-suspend.service`.
+pub fn sleep_job_ids(list_jobs: &str) -> Vec<u32> {
+    list_jobs
+        .lines()
+        .filter_map(|line| {
+            let mut cols = line.split_whitespace();
+            let id = cols.next()?.parse().ok()?;
+            let unit = cols.next()?;
+            matches!(unit, "suspend.target" | "sleep.target" | "systemd-suspend.service").then_some(id)
+        })
+        .collect()
+}
+
+/// Cancel a suspend that logind queued but the kernel has not entered.
+/// `systemctl suspend` returns before the kernel freezes, so a press that
+/// abandons the wait must also withdraw the job; otherwise the tablet sleeps
+/// a few seconds later while the user is writing. Returns how many jobs were
+/// cancelled. Best-effort: off the tablet there is no systemctl and this is 0.
+pub fn cancel_queued_sleep() -> usize {
+    let Ok(out) = std::process::Command::new("systemctl")
+        .args(["list-jobs", "--no-legend", "--plain"])
+        .output()
+    else {
+        return 0;
+    };
+    let ids = sleep_job_ids(&String::from_utf8_lossy(&out.stdout));
+    if ids.is_empty() {
+        return 0;
+    }
+    let status = std::process::Command::new("systemctl")
+        .arg("cancel")
+        .args(ids.iter().map(u32::to_string))
+        .status();
+    if status.map(|s| s.success()).unwrap_or(false) { ids.len() } else { 0 }
 }
 
 pub fn wifi_heal() {
@@ -333,6 +385,55 @@ mod tests {
         wait_for_wake(|| false, false, || { count += 1; count },
             || panic!("logind owns the button"), |_| {});
         assert_eq!(count, 2);
+    }
+
+    /// A press before the kernel suspends abandons the wait, but logind still
+    /// holds the queued job. The caller must withdraw it, or the tablet drops
+    /// asleep under the pen a few seconds later.
+    #[test]
+    fn a_press_before_the_suspend_leaves_a_job_to_withdraw() {
+        let mut dev = Fake { presses_after: 2, calls: 0 };
+        let pending = wait_for_wake(|| dev.drain_pressed(), true, || 7, || {}, |_| {});
+        assert!(pending);
+    }
+
+    #[test]
+    fn a_press_after_a_resume_leaves_nothing_queued() {
+        let mut dev = Fake { presses_after: 1, calls: 0 };
+        let mut count = 0;
+        let pending = wait_for_wake(|| dev.drain_pressed(), true, || { count += 1; count },
+            || {}, |_| {});
+        assert!(!pending);
+    }
+
+    #[test]
+    fn the_wake_press_counts_as_a_resume_when_the_counter_catches_up() {
+        // The waking press arrives a moment before suspend_stats moves.
+        let mut dev = Fake { presses_after: 2, calls: 0 };
+        let mut reads = 0;
+        let pending = wait_for_wake(|| dev.drain_pressed(), true,
+            || { reads += 1; if reads > 3 { 8 } else { 7 } }, || {}, |_| {});
+        assert!(!pending);
+    }
+
+    #[test]
+    fn without_the_grab_logind_jobs_are_never_withdrawn() {
+        let pending = wait_for_wake(|| true, false, || 7, || {}, |_| {});
+        assert!(!pending);
+    }
+
+    /// Only sleep jobs are picked, never anything else queued.
+    #[test]
+    fn picks_only_queued_sleep_jobs() {
+        let out = "\
+1203 suspend.target          start waiting
+1204 systemd-suspend.service start waiting
+1205 sleep.target            start waiting
+1190 xochitl.service         start running
+";
+        assert_eq!(sleep_job_ids(out), vec![1203, 1204, 1205]);
+        assert!(sleep_job_ids("").is_empty(), "no jobs, nothing to cancel");
+        assert!(sleep_job_ids("garbage line\n").is_empty());
     }
 
     #[test]
