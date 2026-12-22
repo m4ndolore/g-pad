@@ -42,6 +42,19 @@ impl PowerButton {
         ))
     }
 
+    pub fn sleep_until_wake(&mut self, stopping: impl Fn() -> bool) {
+        let grabbed = self.grabbed;
+        wait_for_wake(|| stopping() || self.drain_pressed(), grabbed, suspend_count, || {
+            // The takeover wrapper inhibits ambient sleep. This request is intentional.
+            let result = std::process::Command::new("systemctl")
+                .args(["--check-inhibitors=no", "suspend"])
+                .status();
+            if !matches!(result, Ok(status) if status.success()) {
+                eprintln!("g-pad: suspend request failed: {result:?}");
+            }
+        }, std::thread::sleep);
+    }
+
     /// True if a power-key press (value 1) was seen since the last drain.
     pub fn drain_pressed(&mut self) -> bool {
         let mut pressed = false;
@@ -107,7 +120,7 @@ pub fn suspend_count() -> u64 {
         .unwrap_or(0)
 }
 
-/// How long to wait after asking logind to suspend before giving up.
+/// How long to wait after asking logind to suspend before checking for a stalled request.
 ///
 /// `systemctl suspend` returns as soon as logind accepts the D-Bus request —
 /// measured on-device (rM2, 5.4.70) as a same-second return, with the kernel's
@@ -119,6 +132,54 @@ pub fn suspend_count() -> u64 {
 /// mid-teardown, the code read that as a failed suspend, and retried — driving
 /// eight real suspend/resume cycles that each looked like a failure.
 pub const SUSPEND_WAIT: std::time::Duration = std::time::Duration::from_secs(90);
+
+/// A kernel resume can be background work. Keep the sleep card in place
+/// and leave Wi-Fi alone until the power key actually arrives.
+fn wait_for_wake(
+    mut should_exit: impl FnMut() -> bool,
+    grabbed: bool,
+    mut count: impl FnMut() -> u64,
+    mut suspend: impl FnMut(),
+    mut pause: impl FnMut(Duration),
+) {
+    let poll = Duration::from_millis(400);
+    let mut delay = Duration::from_secs(2);
+    loop {
+        let before = count();
+        if grabbed {
+            suspend();
+        }
+        // Count polling intervals, so time spent asleep cannot use up the
+        // teardown budget. A press also works if suspend_stats is missing.
+        let mut waited = Duration::ZERO;
+        while waited < SUSPEND_WAIT {
+            pause(poll);
+            waited += poll;
+            if should_exit() {
+                return;
+            }
+            if count() > before {
+                break;
+            }
+        }
+        // Without the grab logind owns suspend. Never compete with it.
+        if !grabbed {
+            return;
+        }
+        // Allow a late key event to catch up. Back off on repeated immediate
+        // resumes so a noisy wake source can't hammer logind and the battery.
+        eprintln!("g-pad: no wake press after {waited:?}, retrying suspend in {delay:?}");
+        let mut remaining = delay;
+        while !remaining.is_zero() {
+            pause(poll.min(remaining));
+            if should_exit() {
+                return;
+            }
+            remaining = remaining.saturating_sub(poll);
+        }
+        delay = (delay * 2).min(Duration::from_secs(60));
+    }
+}
 
 /// The longest plausible logind teardown before the kernel actually freezes.
 /// Any wait shorter than this races the suspend it is trying to observe.
@@ -233,6 +294,45 @@ mod tests {
             self.calls += 1;
             self.calls > self.presses_after
         }
+    }
+
+    #[test]
+    fn background_resume_retries_and_only_a_press_restores_the_page() {
+        let mut dev = Fake { presses_after: 15, calls: 0 };
+        let mut requests = 0;
+        let mut counts = [4, 5].into_iter();
+        wait_for_wake(|| dev.drain_pressed(), true, || counts.next().unwrap_or(5),
+            || requests += 1, |_| {});
+        assert_eq!(requests, 2);
+        assert_eq!(dev.calls, 16);
+    }
+
+    #[test]
+    fn delayed_power_event_during_resume_prevents_a_second_suspend() {
+        let mut dev = Fake { presses_after: 1, calls: 0 };
+        let mut requests = 0;
+        let mut count = 0;
+        wait_for_wake(|| dev.drain_pressed(), true, || { count += 1; count },
+            || requests += 1, |_| {});
+        assert_eq!(requests, 1);
+        assert_eq!(dev.calls, 2);
+    }
+
+    #[test]
+    fn missing_suspend_counter_does_not_wake_the_screen_on_timeout() {
+        let mut dev = Fake { presses_after: 240, calls: 0 };
+        let mut requests = 0;
+        wait_for_wake(|| dev.drain_pressed(), true, || 0, || requests += 1, |_| {});
+        assert_eq!(requests, 2);
+        assert_eq!(dev.calls, 241);
+    }
+
+    #[test]
+    fn ungrabbed_button_leaves_suspend_to_logind() {
+        let mut count = 0;
+        wait_for_wake(|| false, false, || { count += 1; count },
+            || panic!("logind owns the button"), |_| {});
+        assert_eq!(count, 2);
     }
 
     #[test]
