@@ -6,6 +6,7 @@ license = "MIT"
 description = "A reMarkable 2 that writes back: a pen-driven e-ink pad, a kids' tutor, and a paper front end for Claude Code."
 
 [dependencies]
+form_urlencoded = "1.2"
 libc = "0.2"
 signal-hook = "0.3"
 png = "0.17"

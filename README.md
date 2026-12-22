@@ -37,13 +37,28 @@ vendor SDK.
 - **Agent sessions as paper.** With the hub running on your laptop, the AGENTS tab
   shows your Claude Code sessions. Tick or strike a turn with the pen, write a
   nudge in the margin, and it is transcribed and sent back.
-- **Settings without ssh.** The SYSTEM page joins Wi-Fi with an on-screen keyboard,
+- **Settings without ssh.** The SYSTEM page joins Wi-Fi by phone or on-screen keyboard,
   switches models, tunes the pen, and powers the device down. It re-spawns the
   model process on the spot.
 - **Boots into your brand.** One renderer draws the boot card, the sleep card, and
   the power-off and restart sheets, and installs the last two over the OS's own
   images. A three-second power-key window under the boot card still hands you the
   stock UI without a computer.
+
+## Connect Wi-Fi by phone
+
+Open **SYSTEM → WI-FI → SET UP BY PHONE**. The tablet temporarily leaves its
+current Wi-Fi. Scan the left code to join the temporary Anthink network.
+Stay connected if the phone warns that it has no internet. Scan the right
+code or open `http://192.168.73.1:8080/` on the phone, select your home
+network or type its name, enter the password and tap **Connect tablet**.
+
+Check the result on the tablet. The temporary network closes before the tablet
+tries to join. Setup also ends on cancellation, leaving the page, sleep or
+after five minutes. If hotspot mode or shared networking is unavailable, use
+**RESCAN** and tap the network to type the password on the tablet.
+Once connected, retry grading. The oracle also needs a working internet
+connection and a configured key.
 
 ## How a turn works
 

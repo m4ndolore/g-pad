@@ -136,7 +136,7 @@ const DEV_SHOW: &[&str] = &[
     "show",
     IFACE,
 ];
-const WIFI_LIST: &[&str] = &[
+pub(super) const WIFI_LIST: &[&str] = &[
     "-t",
     "-f",
     "IN-USE,SSID,SIGNAL,SECURITY",
@@ -170,10 +170,14 @@ pub fn spawn(cmd: Cmd, tx: Sender<Event>) {
                 }
                 std::thread::sleep(SCAN_SETTLE);
                 match (nm(WIFI_LIST), nm(CON_SHOW)) {
-                    (Ok(list), Ok(cons)) => send(Event::Seen(seen_from(
-                        &parse_wifi_list(&list),
-                        &parse_con_show(&cons),
-                    ))),
+                    (Ok(list), Ok(cons)) => {
+                        let heard = parse_wifi_list(&list);
+                        match read_status(&heard) {
+                            Ok(status) => send(Event::Status(status)),
+                            Err(e) => send(Event::Failed(e)),
+                        }
+                        send(Event::Seen(seen_from(&heard, &parse_con_show(&cons))));
+                    }
                     (Err(e), _) | (_, Err(e)) => send(Event::Failed(e)),
                 }
             }
@@ -217,12 +221,53 @@ fn join_error(res: Result<String, String>, now: Option<&Status>, ssid: &str) -> 
     (!joined).then_some(e)
 }
 
+fn ipv4(value: &str) -> Option<String> {
+    let addr = value.split('/').next()?.trim().parse::<std::net::Ipv4Addr>().ok()?;
+    (!addr.is_unspecified() && !addr.is_loopback()).then(|| addr.to_string())
+}
+
+/// Only inspect wlan0. The USB address and the default gateway are not the
+/// tablet's Wi-Fi address. DHCP may still be settling when a join returns.
+fn interface_ipv4(output: &str) -> Option<String> {
+    output.lines().find_map(|line| {
+        let mut words = line.split_whitespace();
+        (words.next()? == "inet").then_some(())?;
+        ipv4(words.next()?)
+    })
+}
+
+fn read_status(heard: &[Heard]) -> Result<Status, String> {
+    let mut status = status_from(&nm(DEV_SHOW)?, heard);
+    if status.connected && status.ip.is_none() {
+        for attempt in 0..3 {
+            if attempt > 0 {
+                std::thread::sleep(Duration::from_millis(750));
+            }
+            if let Ok(out) = Command::new("ip").args(["-4", "addr", "show", "dev", IFACE]).output() {
+                if out.status.success() {
+                    status.ip = interface_ipv4(&String::from_utf8_lossy(&out.stdout));
+                }
+            }
+            if status.ip.is_some() {
+                break;
+            }
+            if let Ok(values) = nm(&["-g", "IP4.ADDRESS", "dev", "show", IFACE]) {
+                status.ip = values.lines().find_map(ipv4);
+                if status.ip.is_some() {
+                    break;
+                }
+            }
+        }
+    }
+    Ok(status)
+}
+
 /// Status then the saved list. The scan list only supplies the signal, so
 /// its absence is not an error. Returns the status it sent.
 fn refresh(send: &dyn Fn(Event)) -> Option<Status> {
     let heard = nm(WIFI_LIST).map(|t| parse_wifi_list(&t)).unwrap_or_default();
-    let status = match nm(DEV_SHOW) {
-        Ok(dev) => status_from(&dev, &heard),
+    let status = match read_status(&heard) {
+        Ok(status) => status,
         Err(e) => {
             send(Event::Failed(e));
             return None;
@@ -237,7 +282,7 @@ fn refresh(send: &dyn Fn(Event)) -> Option<Status> {
 }
 
 /// Run one nmcli command; the error is its first line, for the status row.
-fn nm(args: &[&str]) -> Result<String, String> {
+pub(super) fn nm(args: &[&str]) -> Result<String, String> {
     let out = Command::new("nmcli")
         .args(args)
         .output()
@@ -298,9 +343,14 @@ pub fn status_from(dev_show: &str, heard: &[Heard]) -> Status {
     Status {
         ssid: value("GENERAL.CONNECTION").and_then(nonempty),
         connected: value("GENERAL.STATE").is_some_and(|s| s.trim_start().starts_with("100")),
-        ip: value("IP4.ADDRESS[1]")
-            .and_then(nonempty)
-            .map(|v| v.split('/').next().unwrap_or_default().to_string()),
+        ip: dev_show.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            let suffix = key.trim().strip_prefix("IP4.ADDRESS")?;
+            if !suffix.is_empty() {
+                suffix.strip_prefix('[')?.strip_suffix(']')?.parse::<usize>().ok()?;
+            }
+            ipv4(value)
+        }),
         rssi: heard.iter().find(|h| h.in_use).map(|h| pct_to_rssi(h.signal)),
     }
 }
@@ -375,7 +425,7 @@ pub fn bars(rssi: i32) -> u8 {
 /// printed, so the nmcli path can be checked over ssh without the page.
 pub fn diagnostic() -> i32 {
     let mut failed = false;
-    for (cmd, expect) in [(Cmd::Refresh, 2), (Cmd::Scan, 1)] {
+    for (cmd, expect) in [(Cmd::Refresh, 2), (Cmd::Scan, 2)] {
         let (tx, rx) = mpsc::channel();
         spawn(cmd, tx);
         for _ in 0..expect {
@@ -436,6 +486,26 @@ mod tests {
         );
         let down = "GENERAL.STATE:30 (disconnected)\nGENERAL.CONNECTION:--\n";
         assert_eq!(status_from(down, &[]), Status { ssid: None, connected: false, ip: None, rssi: None });
+    }
+
+    #[test]
+    fn connected_wifi_reads_the_first_valid_ipv4_regardless_of_index() {
+        for rows in [
+            "IP4.ADDRESS:192.168.10.23/24",
+            "IP4.ADDRESS[0]:192.168.10.23/24",
+            "IP4.ADDRESS[1]:--\nIP4.ADDRESS[2]: 192.168.10.23/24 ",
+            "IP4.GATEWAY:192.168.10.1\nIP4.ADDRESS[1]:bad\nIP4.ADDRESS[3]:192.168.10.23",
+        ] {
+            let dev = format!("GENERAL.STATE:100 (connected)\nGENERAL.CONNECTION:Home\n{rows}");
+            assert_eq!(status_from(&dev, &[]).ip.as_deref(), Some("192.168.10.23"), "{rows}");
+        }
+    }
+
+    #[test]
+    fn wifi_interface_fallback_ignores_broadcast_and_ipv6_addresses() {
+        let output = "3: wlan0: <UP>\n    inet6 fe80::23/64 scope link\n    inet 192.168.10.23/24 brd 192.168.10.255 scope global wlan0";
+        assert_eq!(interface_ipv4(output).as_deref(), Some("192.168.10.23"));
+        assert_eq!(interface_ipv4("inet6 fe80::1/64\ninet 0.0.0.0/0"), None);
     }
 
     #[test]

@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Connect Anthink</title>
+<style>
+body{margin:8vh auto;padding:0 6vw;max-width:25rem;font:17px/1.45 system-ui;color:#142037}
+header{color:#204ec9;font-weight:750;letter-spacing:.12em}
+h1{line-height:1.1;letter-spacing:-.04em}
+label{display:block;font-weight:600;margin-top:1.2rem}
+input,button,select{display:block;box-sizing:border-box;width:100%;padding:14px;margin-top:6px;font:inherit;border:1px solid #98a3b4;background:white;border-radius:9px;color:inherit}
+button{background:#204ec9;color:white;border:none;font-weight:650;margin-top:1.6rem}
+p,small{color:#47576e}
+</style>
+<header>ANTHINK</header>
+<h1>Connect your tablet</h1>
+<p>Choose the Wi-Fi network your tablet should use. Your phone will disconnect from setup when you submit.</p>
+<form action="/join" method=post autocomplete="off">
+<input type=hidden name=token value="@TOKEN@">
+<label>Network<select name=network><option value="">Enter a name below</option>@NETWORKS@</select></label>
+<label>Other network name<input name=ssid maxlength=32 autocapitalize=none spellcheck=false></label>
+<label>Wi-Fi password<input type=password name=password maxlength=64 autocomplete=new-password></label>
+<small>Leave blank for an open network.</small>
+<button>Connect tablet</button>
+</form>
+</html>
