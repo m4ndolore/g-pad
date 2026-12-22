@@ -45,10 +45,7 @@ impl PowerButton {
     pub fn sleep_until_wake(&mut self, stopping: impl Fn() -> bool) {
         let grabbed = self.grabbed;
         let pending = wait_for_wake(|| stopping() || self.drain_pressed(), grabbed, suspend_count, || {
-            // The takeover wrapper inhibits ambient sleep. This request is intentional.
-            let result = std::process::Command::new("systemctl")
-                .args(["--check-inhibitors=no", "suspend"])
-                .status();
+            let result = std::process::Command::new("systemctl").args(SUSPEND_ARGS).status();
             if !matches!(result, Ok(status) if status.success()) {
                 eprintln!("g-pad: suspend request failed: {result:?}");
             }
@@ -228,6 +225,14 @@ fn is_charging(status: &str) -> bool {
 pub fn battery_warning(pct: u8, warned: u8) -> Option<u8> {
     BATTERY_WARN.iter().copied().filter(|&l| pct <= l).min().filter(|&l| l < warned)
 }
+
+/// How g-pad asks to suspend. The takeover wrapper holds a block inhibitor
+/// against ambient sleep, and logind on systemd 259 (OS 3.29) refuses root's
+/// `--check-inhibitors=no` with "Access denied". Starting the target goes to
+/// PID 1, which runs the same systemd-suspend.service and sleep hooks without
+/// consulting logind's inhibitors. `--no-block` keeps the request queued as a
+/// job that cancel_queued_sleep can withdraw.
+pub const SUSPEND_ARGS: [&str; 3] = ["start", "--no-block", "suspend.target"];
 
 /// Job ids of queued sleep work in `systemctl list-jobs --no-legend --plain`
 /// output: `suspend.target`, `sleep.target` and `systemd-suspend.service`.
@@ -420,6 +425,16 @@ mod tests {
     fn without_the_grab_logind_jobs_are_never_withdrawn() {
         let pending = wait_for_wake(|| true, false, || 7, || {}, |_| {});
         assert!(!pending);
+    }
+
+    /// systemd 259 on OS 3.29 answers "Access denied" when root asks logind
+    /// to ignore the takeover's own block inhibitor, so the tablet never
+    /// slept. Starting the target goes to PID 1, which does not consult
+    /// logind's inhibitors, and #31 can still cancel the queued job.
+    #[test]
+    fn suspend_starts_the_target_instead_of_overriding_logind() {
+        assert_eq!(SUSPEND_ARGS, ["start", "--no-block", "suspend.target"]);
+        assert!(sleep_job_ids("9 suspend.target start waiting").contains(&9));
     }
 
     /// Only sleep jobs are picked, never anything else queued.
