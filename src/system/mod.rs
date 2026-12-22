@@ -5,6 +5,7 @@
 pub mod device;
 pub mod draw;
 pub mod keyboard;
+pub mod phone;
 pub mod wifi;
 
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -72,6 +73,8 @@ pub enum Act {
     StepDwell(i8),
     WifiSelect(u32),
     WifiRescan,
+    WifiPhone,
+    WifiCancelPhone,
     /// The next page of the Wi-Fi list, or back to its top from the last.
     WifiMore,
     /// Join a network the tablet has never seen: the index into `seen`. An
@@ -223,6 +226,7 @@ pub struct Page {
     pub hits: Hits,
     pub arm: Arm,
     pub wifi: wifi::View,
+    pub phone: Option<phone::Setup>,
     /// The Wi-Fi worker reports here. One channel per opening: a worker
     /// still running when the page closed sends to a dropped receiver,
     /// which `wifi::spawn` ignores, so a stale report never reaches the
@@ -248,6 +252,31 @@ impl Join {
     }
 }
 
+impl Page {
+    pub fn poll_phone(&mut self) -> bool {
+        let Some(setup) = &mut self.phone else { return false };
+        match setup.events.try_recv() {
+            Ok(phone::Update::Ready(card)) => setup.card = Some(card),
+            Ok(phone::Update::Done(Ok((ssid, password)))) => {
+                self.phone = None;
+                self.wifi.begin("JOINING");
+                wifi::spawn(wifi::Cmd::Join { ssid, password }, self.wifi_tx.clone());
+            }
+            Err(mpsc::TryRecvError::Empty) => return false,
+            other => {
+                self.notice = Some(match other {
+                    Ok(phone::Update::Done(Err(message))) => message,
+                    _ => "PHONE SETUP STOPPED",
+                }.into());
+                self.phone = None;
+                self.wifi.begin("READING");
+                wifi::spawn(wifi::Cmd::Refresh, self.wifi_tx.clone());
+            }
+        }
+        true
+    }
+}
+
 impl Default for Page {
     fn default() -> Self {
         let (wifi_tx, wifi_rx) = mpsc::channel();
@@ -256,6 +285,7 @@ impl Default for Page {
             hits: Hits::default(),
             arm: Arm::default(),
             wifi: wifi::View::default(),
+            phone: None,
             wifi_tx,
             wifi_rx,
             notice: None,

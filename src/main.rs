@@ -1291,7 +1291,7 @@ fn run() -> std::io::Result<()> {
         // and the next draw shows them. The channel belongs to the page, so
         // closing it drops the receiver and a late report goes nowhere.
         if let State::System { page, .. } = &mut state {
-            let mut changed = false;
+            let mut changed = page.poll_phone();
             while let Ok(ev) = page.wifi_rx.try_recv() {
                 changed = true;
                 match ev {
@@ -1739,6 +1739,11 @@ fn run() -> std::io::Result<()> {
                     eprintln!("g-pad: sleeping (idle {} min)", prefs.sleep_after_min);
                 } else {
                     eprintln!("g-pad: sleeping (power button)");
+                }
+                if let State::System { page, .. } = &mut state {
+                    if page.phone.take().is_some() {
+                        system::draw::draw(&mut surf, &ui_font, page, &system_view(&presets, &overrides, kit.tip), prefs);
+                    }
                 }
                 let saved = gesture::show_sleep(&mut surf, &font, &ui_font);
                 disp.full_refresh(surf.w, surf.h);
@@ -3067,6 +3072,7 @@ fn system_tap(x: i32, y: i32, state: &mut State, surf: &mut Surface, disp: &disp
     match act {
         Act::Tab(s) => {
             page.section = s;
+            page.phone = None;
             page.join = None;
             if s == Section::Wifi && page.wifi.begin("READING") {
                 system::wifi::spawn(Cmd::Refresh, page.wifi_tx.clone());
@@ -3157,6 +3163,17 @@ fn system_tap(x: i32, y: i32, state: &mut State, surf: &mut Surface, disp: &disp
                 if page.wifi.begin("JOINING") {
                     system::wifi::spawn(cmd, page.wifi_tx.clone());
                 }
+            }
+        }
+        Act::WifiPhone => {
+            if page.wifi.busy.is_none() {
+                page.phone = Some(system::phone::Setup::start());
+            }
+        }
+        Act::WifiCancelPhone => {
+            page.phone = None;
+            if page.wifi.begin("READING") {
+                system::wifi::spawn(Cmd::Refresh, page.wifi_tx.clone());
             }
         }
         Act::WifiRescan => {
@@ -4103,7 +4120,7 @@ fn oracle_excuse(e: &str) -> String {
         let code = e.split(':').next().unwrap_or("an error");
         format!("The oracle rejected the request ({code}). Check the model and endpoint in oracle.env.")
     } else if e.contains("request failed") || e.contains("timed out") {
-        "The pad cannot reach its oracle. Is the tablet connected to Wi-Fi?".into()
+        "Cannot reach the oracle. Check SYSTEM > WI-FI or tap SET UP BY PHONE there.".into()
     } else if e.contains("empty reply") {
         "The pad read your words but said nothing. Write again.".into()
     } else {

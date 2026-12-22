@@ -114,6 +114,8 @@ pub fn draw(surf: &mut Surface, font: &FontRef, page: &mut Page, view: &View, pr
         Section::Oracle => oracle(surf, font, &mut rows, view),
         Section::Input => input(surf, font, &mut rows, view, prefs),
         Section::Learn => learn(surf, font, &mut rows, view, prefs),
+        Section::Wifi if page.phone.is_some() => phone_setup(surf, font, &mut rows,
+            page.phone.as_ref().and_then(|p| p.card.as_deref())),
         Section::Wifi => wifi_section(surf, font, &mut rows, &mut page.wifi, page.join.as_ref()),
         Section::Device => device_section(surf, font, &mut rows, &view.facts),
         Section::Power => power(surf, font, &mut rows, prefs),
@@ -326,6 +328,32 @@ fn learn(surf: &mut Surface, font: &FontRef, rows: &mut Rows, view: &View, prefs
     rows.line(surf, font, "LEVEL AND SKILLS LIVE ON THE LEARN MENU");
 }
 
+fn phone_setup(surf: &mut Surface, font: &FontRef, rows: &mut Rows, card: Option<&super::phone::Card>) {
+    rows.row(surf, font, "CANCEL SETUP", "", false, Some(Act::WifiCancelPhone));
+    let Some(card) = card else {
+        rows.line(surf, font, "STARTING TEMPORARY WI-FI...");
+        return;
+    };
+    rows.line(surf, font, "1   SCAN LEFT. JOIN AND STAY WITHOUT INTERNET.");
+    rows.line(surf, font, "2   SCAN RIGHT. CHOOSE YOUR WI-FI.");
+    let scale = 16;
+    for (cx, code) in [(SCREEN_W / 4, &card.join), (3 * SCREEN_W / 4, &card.open)] {
+        let start = cx - code.len() * scale / 2;
+        for (y, row) in code.iter().enumerate() {
+            for (x, black) in row.iter().enumerate() {
+                if *black {
+                    surf.fill_rect(start + x * scale, 720 + y * scale, scale, scale, BLACK);
+                }
+            }
+        }
+    }
+    rows.y = 1260;
+    rows.line(surf, font, &format!("1   {}     PASSWORD   {}", card.name, card.password));
+    rows.line(surf, font, &format!("2   {}", super::phone::URL));
+    rows.line(surf, font, "CLOSES IN 5 MINUTES OR WHEN YOU LEAVE.");
+    rows.line(surf, font, "AFTER SUBMITTING, CHECK THE CONNECTION HERE.");
+}
+
 /// One entry of the Wi-Fi list below RESCAN.
 enum WifiItem<'a> {
     Group(String),
@@ -360,7 +388,13 @@ fn wifi_section(surf: &mut Surface, font: &FontRef, rows: &mut Rows, w: &mut wif
     }
     // RESCAN sits above the list so no amount of networks can push it off
     // the page.
-    rows.row(surf, font, "RESCAN", "", false, Some(Act::WifiRescan));
+    let y = rows.y;
+    let phone = if w.busy.is_none() { "SET UP BY PHONE" } else { "" };
+    rows.row(surf, font, "RESCAN", phone, true, None);
+    rows.hits.push(Act::WifiRescan, 0, y, VALUE_X, ROW_H);
+    if w.busy.is_none() {
+        rows.hits.push(Act::WifiPhone, VALUE_X, y, SCREEN_W as i32 - VALUE_X, ROW_H);
+    }
 
     // Saved and in-range rows are one list, paged from `offset`. When the
     // rest does not fit, the last row that does becomes MORE; the last page
@@ -452,7 +486,7 @@ fn wifi_head(status: &wifi::Status) -> String {
         (Some(ssid), true) => format!(
             "{} · {} · {}",
             ssid.to_uppercase(),
-            status.ip.as_deref().unwrap_or("NO IP"),
+            status.ip.as_deref().unwrap_or("IP UNKNOWN"),
             signal(status.rssi.unwrap_or(i32::MIN))
         ),
         (Some(ssid), false) => format!("{} · CONNECTING", ssid.to_uppercase()),
@@ -592,6 +626,33 @@ mod tests {
     }
 
     #[test]
+    fn a_missing_address_is_reported_as_unknown() {
+        let status = wifi::Status { ssid: Some("Home".into()), connected: true, ..Default::default() };
+        assert!(wifi_head(&status).contains("IP UNKNOWN"));
+    }
+
+    #[test]
+    fn both_phone_codes_have_quiet_margins_and_a_cancel_target() {
+        let mut bytes = canvas();
+        let mut surf = surface(&mut bytes);
+        let mut hits = Hits::default();
+        let mut rows = Rows { y: ROWS_Y, hits: &mut hits, armed: None, indent: 0 };
+        let card = crate::system::phone::Card::new("Anthink-abcd1234".into(), "0123456789abcdef12".into());
+        phone_setup(&mut surf, &font(), &mut rows, Some(&card));
+        assert!(hits.region(Act::WifiCancelPhone).is_some());
+        for cx in [SCREEN_W as i32 / 4, 3 * SCREEN_W as i32 / 4] {
+            assert_eq!(surf.luma(cx - 232, 720), 0);
+            for x in cx-296..cx+296 {
+                for y in 656..1248 {
+                    if !(cx-232..cx+232).contains(&x) || !(720..1184).contains(&y) {
+                        assert_eq!(surf.luma(x, y), 255);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn a_long_wifi_list_stops_before_the_notice_line() {
         let mut bytes = canvas();
         let mut surf = surface(&mut bytes);
@@ -612,6 +673,7 @@ mod tests {
         // running into the notice line. RESCAN sits above the list, so it
         // is always painted.
         assert!(page.hits.region(Act::WifiRescan).is_some(), "RESCAN is reachable above a long list");
+        assert!(page.hits.region(Act::WifiPhone).is_some());
         assert!(page.hits.region(Act::WifiSelect(0)).is_some());
         assert!(page.hits.region(Act::WifiSelect(29)).is_none());
         assert!(page.hits.region(Act::WifiMore).is_some(), "the rest is reachable through MORE");
