@@ -229,11 +229,12 @@ menu; each is looked at before its PR.
 
 Each step is its own PR, tested, rendered, and deployed to the rM2:
 
-1. Level 6 (rotations, Story clamp, tests), the multi-blank drawing
-   (R1), the per-player fade counts (R6), and the two skills pages (R5).
+1. Level 6 (rotations, Story clamp, tests) and the two skills pages (R5).
    Level 6 reuses level 5 content until step 3.
-2. Take from ten, doubles and near doubles, add or take 9. The SMART
-   STRATEGIES strand.
+2. The multi-blank drawing (R1) and the per-player fade counts (R6), with
+   their first users: take from ten, doubles and near doubles, add or take
+   9, and the SMART STRATEGIES strand. (Moved from step 1 during the build:
+   without a fading kind they would ship as unused code.)
 3. Times by parts, with the 6 to 9 tables in TIMES FACTS, MISSING NUMBER,
    and DIVIDE.
 4. Times as many and the fractions.

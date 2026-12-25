@@ -1314,15 +1314,21 @@ fn draw_trophy(surf: &mut Surface, cx: i32, cy: i32, s: i32) {
         (s / 4).max(4) as usize, BLACK);
 }
 
-/// Draw the skills picker, every math activity as its own box grouped by
-/// strand (`problems::SKILL_GROUPS`), and return its hit map. The footer's
-/// MENU box goes back to the menu, the same box every practice sheet has.
-pub fn draw_skills(surf: &mut Surface, ui_font: &FontRef) -> HitMap {
-    let sections: Vec<(&str, Vec<&str>)> = super::problems::SKILL_GROUPS
-        .iter()
-        .map(|(heading, acts)| (*heading, acts.iter().map(|a| a.label()).collect()))
-        .collect();
-    let (choices, _) = draw_picker(surf, ui_font, "LEARN · SKILLS", "MARK A SKILL TO PRACTICE", &sections, &SKILLS_GRID);
+/// Draw skills page `page`: each strand on it (`problems::SKILL_PAGES`) as a
+/// heading over its skill boxes, then a page-turn box where NEW sits on a
+/// practice sheet (MORE on the first page, BACK on the last), and return its
+/// hit map: the skills, then the page turn, as choices. The footer's MENU box
+/// goes back to the menu, the same box every practice sheet has.
+pub fn draw_skills(surf: &mut Surface, ui_font: &FontRef, page: usize) -> HitMap {
+    let pages = super::problems::SKILL_PAGES;
+    let groups = pages.get(page).copied().unwrap_or_default();
+    let sections: Vec<(&str, Vec<&str>)> =
+        groups.iter().map(|(heading, acts)| (*heading, acts.iter().map(|a| a.label()).collect())).collect();
+    let title = format!("LEARN · SKILLS {} OF {}", page + 1, pages.len());
+    let (mut choices, _) = draw_picker(surf, ui_font, &title, "MARK A SKILL TO PRACTICE", &sections, &SKILLS_GRID);
+    let turn = if page + 1 < pages.len() { "MORE" } else { "BACK" };
+    let (bw, bh) = ((W * 22 / 100) as i32, (H * 8 / 100) as i32);
+    choices.push(label_box(surf, ui_font, turn, MARGIN as i32, box_top(), bw, bh));
     let mut map = HitMap::choices_only(choices);
     map.menu = draw_action_box(surf, ui_font, ActionBox::Menu);
     map
@@ -1742,27 +1748,41 @@ mod tests {
     }
 
     #[test]
-    fn the_skills_page_offers_every_math_skill_as_a_disjoint_box() {
+    fn each_skills_page_offers_its_skills_and_a_page_turn_as_disjoint_boxes() {
         let font = ui_font();
-        let (_buf, mut surf) = page();
-        let map = draw_skills(&mut surf, &font);
-        assert_eq!(map.choices.len(), crate::learn::problems::math_skills().len());
-        assert!(map.done.is_empty() && map.new.is_empty() && map.answer.is_empty());
-        // The footer's MENU box leads back, clear of every skill box.
-        assert!(!map.menu.is_empty());
-        let (mx, my) = ((map.menu.x0 + map.menu.x1) / 2, (map.menu.y0 + map.menu.y1) / 2);
-        assert_eq!(map.hit(mx, my), Some(Target::Menu));
-        for (i, b) in map.choices.iter().enumerate() {
-            assert!(!b.is_empty());
-            assert!(b.x0 >= 0 && b.y0 >= 0 && b.x1 < W as i32 && b.y1 < box_top() - 12, "skill box {i} reaches the footer");
-            assert!(dark_in(&surf, b) > 100, "skill box {i} must be visibly drawn");
-            for other in &map.choices[i + 1..] {
-                let apart = b.x1 < other.x0 || other.x1 < b.x0 || b.y1 < other.y0 || other.y1 < b.y0;
-                assert!(apart, "skill boxes {i} must not overlap");
+        let pages = crate::learn::problems::SKILL_PAGES.len();
+        assert_eq!(pages, 2);
+        let mut seen = 0;
+        for pg in 0..pages {
+            let (_buf, mut surf) = page();
+            let map = draw_skills(&mut surf, &font, pg);
+            let skills = crate::learn::problems::skills_on_page(pg).len();
+            seen += skills;
+            // The skills, then the page turn.
+            assert_eq!(map.choices.len(), skills + 1);
+            assert!(map.done.is_empty() && map.new.is_empty() && map.answer.is_empty());
+            // The footer's MENU box leads back, clear of every other box.
+            assert!(!map.menu.is_empty());
+            let (mx, my) = ((map.menu.x0 + map.menu.x1) / 2, (map.menu.y0 + map.menu.y1) / 2);
+            assert_eq!(map.hit(mx, my), Some(Target::Menu));
+            let turn = map.choices[skills];
+            assert!(turn.y0 >= box_top() && turn.y1 < H as i32, "the page turn sits in the footer");
+            for (i, b) in map.choices.iter().enumerate() {
+                assert!(!b.is_empty());
+                assert!(b.x0 >= 0 && b.y0 >= 0 && b.x1 < W as i32 && b.y1 < H as i32);
+                if i < skills {
+                    assert!(b.y1 < box_top() - 12, "page {pg} skill box {i} reaches the footer");
+                }
+                assert!(dark_in(&surf, b) > 100, "page {pg} box {i} must be visibly drawn");
+                for other in map.choices[i + 1..].iter().chain([&map.menu]) {
+                    let apart = b.x1 < other.x0 || other.x1 < b.x0 || b.y1 < other.y0 || other.y1 < b.y0;
+                    assert!(apart, "page {pg} box {i} must not overlap");
+                }
+                let (cx, cy) = ((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
+                assert_eq!(map.hit(cx, cy), Some(Target::Choice(i)));
             }
-            let (cx, cy) = ((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2);
-            assert_eq!(map.hit(cx, cy), Some(Target::Choice(i)));
         }
+        assert_eq!(seen, crate::learn::problems::math_skills().len(), "every skill is on some page");
     }
 
     #[test]
