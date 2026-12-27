@@ -806,7 +806,11 @@ pub struct Ladder {
 }
 
 pub const MIN_LEVEL: u8 = 1;
-pub const MAX_LEVEL: u8 = 5;
+pub const MAX_LEVEL: u8 = 6;
+
+/// The top rung Ray's stories are tagged for. Level 6 deals these until
+/// harder ones are tagged.
+const STORY_TOP: u8 = 5;
 
 impl Ladder {
     pub fn new(level: u8) -> Self {
@@ -959,6 +963,10 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
             MakeTen, PlaceValue, CompareBars, SkipCount, Story],
         (Topic::Math, 4) => &[Array, Groups, TimesFacts, ColumnAdd, Equation, BondChain, Share, ColumnSub,
             PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount, Story],
+        (Topic::Math, 5) => &[ColumnAdd, TimesFacts, MissingFactor, ColumnSub, Groups, DivideFacts, BondChain,
+            Bar, CompareBars, HundredWindow, SkipCount, Story],
+        // Level 6 (the clamp ends here): level 5's activities until the
+        // strategy kinds join it.
         (Topic::Math, _) => &[ColumnAdd, TimesFacts, MissingFactor, ColumnSub, Groups, DivideFacts, BondChain,
             Bar, CompareBars, HundredWindow, SkipCount, Story],
         (Topic::Mix, 1) => &[Count, Bond, WriteNumbers, FindShape, Trace, Compare, DrawShape, CountShapes],
@@ -968,6 +976,9 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
             Bar, BridgeTen, ColumnSub, ShapePattern, PlaceValue, CompareBars, SkipCount, Story],
         (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, Groups, TimesFacts, BondChain, ShapeSides, ColumnSub,
             PlaceValue, Share, HundredWindow, DivideFacts, CountShapes, Bar, CompareBars, SkipCount, Story, Copy],
+        (Topic::Mix, 5) => &[ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, ShapeSides, Groups,
+            DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount, Story],
+        // Level 6, as for Math above.
         (Topic::Mix, _) => &[ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, ShapeSides, Groups,
             DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount, Story],
     }
@@ -1009,56 +1020,72 @@ pub enum Activity {
     Copy,
 }
 
-/// The skills picker's sections, each a strand of the curriculum, in box
-/// order. `Trace` and `Copy` stay out: handwriting is already the WRITING
-/// topic.
-pub const SKILL_GROUPS: &[(&str, &[Activity])] = &[
-    (
-        "COUNTING & NUMBERS",
-        &[Activity::Count, Activity::Compare, Activity::PlaceValue, Activity::HundredWindow, Activity::SkipCount],
-    ),
-    (
-        "ADDING & TAKING AWAY",
-        &[
-            Activity::Bond,
-            Activity::BondChain,
-            Activity::MakeTen,
-            Activity::BridgeTen,
-            Activity::Equation,
-            Activity::NumberLine,
-            Activity::ColumnAdd,
-            Activity::ColumnSub,
-            Activity::QuickSums,
-        ],
-    ),
-    ("STORIES & BAR MODELS", &[Activity::Story, Activity::Bar, Activity::CompareBars]),
-    (
-        "TIMES & SHARING",
-        &[
-            Activity::Array,
-            Activity::Groups,
-            Activity::TimesFacts,
-            Activity::Share,
-            Activity::MissingFactor,
-            Activity::DivideFacts,
-        ],
-    ),
-    (
-        "SHAPES",
-        &[
-            Activity::NameShape,
-            Activity::FindShape,
-            Activity::ShapeSides,
-            Activity::CountShapes,
-            Activity::ShapePattern,
-            Activity::DrawShape,
-        ],
-    ),
+/// The skills picker's pages, each a list of strands of the curriculum, in
+/// box order. Two pages, because one has no room left above the footer.
+/// `Trace` and `Copy` stay out: handwriting is already the WRITING topic.
+pub const SKILL_PAGES: &[&[(&str, &[Activity])]] = &[
+    &[
+        (
+            "COUNTING & NUMBERS",
+            &[Activity::Count, Activity::Compare, Activity::PlaceValue, Activity::HundredWindow, Activity::SkipCount],
+        ),
+        (
+            "ADDING & TAKING AWAY",
+            &[
+                Activity::Bond,
+                Activity::BondChain,
+                Activity::MakeTen,
+                Activity::BridgeTen,
+                Activity::Equation,
+                Activity::NumberLine,
+                Activity::ColumnAdd,
+                Activity::ColumnSub,
+                Activity::QuickSums,
+            ],
+        ),
+    ],
+    &[
+        ("STORIES & BAR MODELS", &[Activity::Story, Activity::Bar, Activity::CompareBars]),
+        (
+            "TIMES & SHARING",
+            &[
+                Activity::Array,
+                Activity::Groups,
+                Activity::TimesFacts,
+                Activity::Share,
+                Activity::MissingFactor,
+                Activity::DivideFacts,
+            ],
+        ),
+        (
+            "SHAPES",
+            &[
+                Activity::NameShape,
+                Activity::FindShape,
+                Activity::ShapeSides,
+                Activity::CountShapes,
+                Activity::ShapePattern,
+                Activity::DrawShape,
+            ],
+        ),
+    ],
 ];
 
-/// Every math activity, in the skills picker's box order.
+/// The activities on skills page `page`, in box order.
+pub fn skills_on_page(page: usize) -> Vec<Activity> {
+    SKILL_PAGES.get(page).map_or_else(Vec::new, |groups| {
+        groups.iter().flat_map(|(_, acts)| acts.iter().copied()).collect()
+    })
+}
+
+/// Every math activity, page by page, in the skills picker's box order.
 pub fn math_skills() -> Vec<Activity> {
-    SKILL_GROUPS.iter().flat_map(|(_, acts)| acts.iter().copied()).collect()
+    (0..SKILL_PAGES.len()).flat_map(skills_on_page).collect()
+}
+
+/// Which skills page holds `act`, and its box there.
+pub fn skill_place(act: Activity) -> Option<(usize, usize)> {
+    (0..SKILL_PAGES.len()).find_map(|page| skills_on_page(page).iter().position(|&a| a == act).map(|i| (page, i)))
 }
 
 impl Activity {
@@ -1311,7 +1338,7 @@ fn problem_for(act: Activity, level: u8, rng: &mut Rng) -> Problem {
         Activity::Story => {
             // Level 1 has no stories in its rotation; the skills latch there
             // deals the easiest ones.
-            let rung = level.clamp(2, MAX_LEVEL);
+            let rung = level.clamp(2, STORY_TOP);
             let pool: Vec<_> = STORIES.iter().filter(|(l, ..)| *l == rung).collect();
             let &(_, text, answer) = pool[rng.range(0, pool.len() as u32 - 1) as usize];
             Problem { kind: Kind::Story { text, answer }, prompt: "READ IT, THEN WRITE THE ANSWER" }
@@ -1524,12 +1551,13 @@ fn problem_for(act: Activity, level: u8, rng: &mut Rng) -> Problem {
 }
 
 /// The times table a fact comes from, in Singapore's Primary 2 order: 2, 5,
-/// and 10 first, then 3 and 4 join them at level 5.
+/// and 10 first, then 3 and 4 join them at level 5. Level 6 keeps level 5's
+/// tables until the break-apart facts teach 6 to 9.
 fn times_table(level: u8, rng: &mut Rng) -> u32 {
-    if level <= 4 {
-        [2, 5, 10][rng.range(0, 2) as usize]
-    } else {
-        [2, 3, 4, 5, 10][rng.range(0, 4) as usize]
+    match level {
+        ..=4 => [2, 5, 10][rng.range(0, 2) as usize],
+        5 => [2, 3, 4, 5, 10][rng.range(0, 4) as usize],
+        _ => [2, 3, 4, 5, 10][rng.range(0, 4) as usize],
     }
 }
 
@@ -1756,7 +1784,7 @@ mod tests {
             }
         }
         let mut rng = Rng::new(3);
-        for level in 1..=5 {
+        for level in 1..=MAX_LEVEL {
             let p = problem_for(Activity::Story, level, &mut rng);
             assert!(matches!(p.kind, Kind::Story { .. }));
             assert!(p.source().unwrap().contains("RAY'S"));
@@ -1766,7 +1794,7 @@ mod tests {
     #[test]
     fn copywork_is_mcguffeys_and_turns_cursive_at_level_four() {
         let mut rng = Rng::new(9);
-        for level in 1..=5 {
+        for level in 1..=MAX_LEVEL {
             for _ in 0..10 {
                 let p = problem_for(Activity::Copy, level, &mut rng);
                 let Kind::Copy { line, cursive } = p.kind else { panic!("copy dealt {:?}", p.kind) };
@@ -1976,13 +2004,13 @@ mod tests {
     }
 
     #[test]
-    fn column_sums_regroup_only_at_level_five() {
-        for level in 3..=5u8 {
+    fn column_sums_regroup_from_level_five() {
+        for level in 3..=MAX_LEVEL {
             for kind in dealt(level, Activity::ColumnAdd, 200) {
                 let Kind::Column { a, op: Op::Add, b } = kind else { panic!("not a column sum: {kind:?}") };
                 assert!(a + b <= 99, "{a} + {b} leaves two digits");
                 assert!((10..=99).contains(&a), "{a} is not two digits");
-                assert_eq!(a % 10 + b % 10 >= 10, level == 5, "regrouping wrong at level {level}: {a} + {b}");
+                assert_eq!(a % 10 + b % 10 >= 10, level >= 5, "regrouping wrong at level {level}: {a} + {b}");
                 if level == 3 {
                     assert!(b <= 9, "level 3 adds one digit, got {b}");
                 } else {
@@ -1992,14 +2020,14 @@ mod tests {
             for kind in dealt(level, Activity::ColumnSub, 200) {
                 let Kind::Column { a, op: Op::Sub, b } = kind else { panic!("not a column take-away: {kind:?}") };
                 assert!(b < a, "{a} - {b} is not positive");
-                assert_eq!(b % 10 > a % 10, level == 5, "borrowing wrong at level {level}: {a} - {b}");
+                assert_eq!(b % 10 > a % 10, level >= 5, "borrowing wrong at level {level}: {a} - {b}");
             }
         }
     }
 
     #[test]
     fn times_facts_come_from_the_level_tables_and_division_is_exact() {
-        for (level, tables) in [(4u8, vec![2u32, 5, 10]), (5, vec![2, 3, 4, 5, 10])] {
+        for (level, tables) in [(4u8, vec![2u32, 5, 10]), (5, vec![2, 3, 4, 5, 10]), (6, vec![2, 3, 4, 5, 10])] {
             for kind in dealt(level, Activity::TimesFacts, 200) {
                 let Kind::Equation { a, op: Op::Mul, b } = kind else { panic!("{kind:?}") };
                 assert!(tables.contains(&a) || tables.contains(&b), "{a} x {b} is off the level {level} tables");
@@ -2040,7 +2068,7 @@ mod tests {
     #[test]
     fn the_numbers_topic_deals_only_number_writing() {
         let mut rng = Rng::new(9);
-        for level in 1..=5 {
+        for level in 1..=MAX_LEVEL {
             for rot in 0..10 {
                 let set = generate_set(level, Topic::Numbers, rot, &mut rng);
                 assert!(set.items.iter().all(|p| matches!(p.kind, Kind::TraceNumber { .. })));
@@ -2227,6 +2255,42 @@ mod tests {
                     p.brief()
                 );
             }
+        }
+    }
+
+    #[test]
+    fn level_six_is_a_real_rung() {
+        assert_eq!(MAX_LEVEL, 6);
+        let mut l = Ladder::new(5);
+        for _ in 0..3 {
+            l.record(true);
+        }
+        assert_eq!(l.level, 6, "three right at level 5 climb to 6");
+        assert_eq!(Ladder::new(9).level, 6, "levels clamp at 6");
+    }
+
+    #[test]
+    fn every_topic_deals_at_level_six() {
+        let mut rng = Rng::new(17);
+        for topic in [Topic::Mix, Topic::Math, Topic::Writing, Topic::Numbers, Topic::Shapes] {
+            for rot in 0..30 {
+                let set = generate_set(6, topic, rot, &mut rng);
+                assert!(!set.items.is_empty());
+            }
+        }
+        for act in math_skills() {
+            for rot in 0..5 {
+                assert!(!generate_set(6, Topic::Skill(act), rot, &mut rng).items.is_empty());
+            }
+        }
+    }
+
+    #[test]
+    fn level_six_story_draws_from_the_level_five_book() {
+        let mut rng = Rng::new(5);
+        for _ in 0..50 {
+            let Kind::Story { text, .. } = problem_for(Activity::Story, 6, &mut rng).kind else { panic!("not a story") };
+            assert!(STORIES.iter().any(|&(l, t, _)| l == 5 && t == text));
         }
     }
 }

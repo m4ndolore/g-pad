@@ -31,7 +31,7 @@ navigate nothing here; the pen does everything.
 
 ## The pedagogy
 
-Singapore Math's concrete → pictorial → abstract ladder, five levels:
+Singapore Math's concrete → pictorial → abstract ladder, six levels:
 
 | Level | Activities |
 |---|---|
@@ -40,6 +40,7 @@ Singapore Math's concrete → pictorial → abstract ladder, five levels:
 | 3 | bonds to 20, bond chains to 20, adding 6–9 by making ten, + and − within 20, column sums (two digits and one, no regrouping), number lines to 20, bar models and comparison bars to 20, skip counting by 2, 5, 10, place value (teens), trace two-digit numbers, sight words |
 | 4 | multiplication as dot arrays and equal groups, times facts for 2, 5, 10, division facts and sharing, column sums of two two-digit numbers (no regrouping), bond chains, place value to 99, hundred-chart windows, bar models, comparison bars, skip counting by 2, 3, 4, 5, 10, longer words |
 | 5 | column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
+| 6 | level 5's activities for now; the fact strategies, break-apart times for 6 to 9, and two-step bar models join it (`docs/plans/2026-12-22-learn-strategies-design.md`) |
 
 The full Singapore Math toolbox is on the page: part-whole **bar models**
 (one bar split proportionally, the whole bracketed beneath, one number
@@ -66,7 +67,7 @@ Two activities come from public-domain American schoolbooks, set by Learn
 rather than shown as scans, so every answer region is exact and the tutor
 still only reads ink:
 
-- **STORY SUMS** (levels 2–5, the Math rotation and the skills page): word
+- **STORY SUMS** (levels 2–6, the Math rotation and the skills page): word
   problems from *Ray's New Primary Arithmetic* (1877) as the book prints
   them, OCR slips mended, each tagged with the level its arithmetic needs
   (within 10, within 20, small times and sharing, bigger ones). One per
@@ -180,15 +181,16 @@ A mark in a LEVEL box re-seats the adaptive ladder there and keeps the menu
 open, redrawn with the pick filled, so a topic can still be chosen.
 
 **Math Skills** opens a second picker listing every math activity by its own
-name, grouped by strand:
+name, grouped by strand, on two pages. MORE (where NEW sits on a sheet)
+turns to the second page, and BACK returns to the first:
 
-| Strand | Skills |
-|---|---|
-| Counting & numbers | Count Dots, Bigger or Smaller, Tens & Ones, Hundred Chart, Skip Counting |
-| Adding & taking away | Number Bonds, Bond Chains, Make Ten, Add by Making Ten, Number Sentences, Number Line, Big Sums, Big Take-Aways, Quick Sums |
-| Bar models | Bar Models, How Many More |
-| Times & sharing | Times Tables, Equal Groups, Times Facts, Sharing, Missing Number, Divide |
-| Shapes | Name the Shape, Find the Shape, Sides & Corners, Count Shapes, Shape Patterns, Draw Shapes |
+| Page | Strand | Skills |
+|---|---|---|
+| 1 | Counting & numbers | Count Dots, Bigger or Smaller, Tens & Ones, Hundred Chart, Skip Counting |
+| 1 | Adding & taking away | Number Bonds, Bond Chains, Make Ten, Add by Making Ten, Number Sentences, Number Line, Big Sums, Big Take-Aways, Quick Sums |
+| 2 | Stories & bar models | Story Sums, Bar Models, How Many More |
+| 2 | Times & sharing | Times Tables, Equal Groups, Times Facts, Sharing, Missing Number, Divide |
+| 2 | Shapes | Name the Shape, Find the Shape, Sides & Corners, Count Shapes, Shape Patterns, Draw Shapes |
 
 **Shapes** are drawn by the pad as outlines: circle, triangle, square, and
 rectangle from level 1, pentagon and hexagon from level 3. SIDES & CORNERS
@@ -218,7 +220,7 @@ the code every other answer already uses.
 **Column sums** (Big Sums, Big Take-Aways) stack the numbers under T and O
 headings with a dashed line between the columns, and one answer box under
 the rule. Whether a sum regroups is decided by the generator, not left to
-chance: levels 3 and 4 never make or borrow a ten, level 5 always does.
+chance: levels 3 and 4 never make or borrow a ten, levels 5 and 6 always do.
 **Times facts** follow Singapore's Primary 2 order, the 2, 5 and 10 tables
 first, then 3 and 4 at level 5; division and missing factors are drawn from
 the same tables, so every quotient is exact.
@@ -235,8 +237,8 @@ carries the footer's MENU box, so a child can go back without picking.
 
 One table per page holds the box order and its meaning: `learn::MENU` (each
 entry a label and a `Pick`) is what `sheet::draw_menu` draws and
-`Session::choose_menu` reads, and `problems::SKILL_GROUPS` does the same for
-the skills page. The menu has no DONE or NEW; a mark in an entry is the only
+`Session::choose_menu` reads, and `problems::SKILL_PAGES` does the same for
+the skills pages. The menu has no DONE or NEW; a mark in an entry is the only
 thing it understands.
 
 ## Chess

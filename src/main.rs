@@ -540,20 +540,25 @@ fn learn_sheets(dir: &str) -> i32 {
     }
     println!("{path}");
     session.choose_menu(skills_box);
-    session.draw(&mut surf, &ui_font);
-    let path = format!("{dir}/learn-skills.png");
-    if let Err(e) = dump_page(&surf, &path) {
-        eprintln!("g-pad: write {path}: {e}");
-        return 1;
+    for page in 0..learn::problems::SKILL_PAGES.len() {
+        session.draw(&mut surf, &ui_font);
+        let path = format!("{dir}/learn-skills-{}.png", page + 1);
+        if let Err(e) = dump_page(&surf, &path) {
+            eprintln!("g-pad: write {path}: {e}");
+            return 1;
+        }
+        println!("{path}");
+        session.choose_menu(learn::problems::skills_on_page(page).len());
     }
-    println!("{path}");
     // One page per math skill at level 3, latched the way the skills page
     // latches it, so every figure can be checked on its own.
-    for i in 0..learn::problems::math_skills().len() {
+    for (i, act) in learn::problems::math_skills().into_iter().enumerate() {
         let mut session = learn::Session::start_at(3, 7 + i as u32);
         session.open_menu();
         session.choose_menu(skills_box);
-        session.choose_menu(i);
+        for m in learn::skill_marks(act) {
+            session.choose_menu(m);
+        }
         session.draw(&mut surf, &ui_font);
         let path = format!("{dir}/learn-skill-{i:02}.png");
         if let Err(e) = dump_page(&surf, &path) {
@@ -563,15 +568,14 @@ fn learn_sheets(dir: &str) -> i32 {
         println!("{path}");
     }
     // Bond chains at each size, as dealt and after a first correct answer.
-    let chain_box = learn::problems::math_skills().iter()
-        .position(|a| *a == learn::problems::Activity::BondChain)
-        .expect("bond chains are a math skill");
     for level in [2u8, 3, 4] {
         for seed in [11u32, 12, 13] {
             let mut session = learn::Session::start_at(level, seed);
             session.open_menu();
             session.choose_menu(skills_box);
-            session.choose_menu(chain_box);
+            for m in learn::skill_marks(learn::problems::Activity::BondChain) {
+                session.choose_menu(m);
+            }
             for step in 0..2 {
                 if step == 1 {
                     session.advance_chain();
@@ -711,14 +715,13 @@ fn learn_sheets(dir: &str) -> i32 {
     }
     // A tick-box question, answered right and then wrong, through the same
     // reply parsing and marks the main loop uses.
-    let name_box = learn::problems::math_skills().iter()
-        .position(|a| *a == learn::problems::Activity::NameShape)
-        .expect("naming shapes is a math skill");
     for (name, right) in [("yes", true), ("no", false)] {
         let mut session = learn::Session::start_at(2, 31);
         session.open_menu();
         session.choose_menu(skills_box);
-        session.choose_menu(name_box);
+        for m in learn::skill_marks(learn::problems::Activity::NameShape) {
+            session.choose_menu(m);
+        }
         session.draw(&mut surf, &ui_font);
         let correct = session.as_practice().and_then(|p| p.choice_answer()).unwrap_or(0);
         let pick = if right { correct } else { (correct + 1) % 3 };
@@ -3976,7 +3979,7 @@ fn learn_flavor(session: &learn::Session) -> LearnFlavor {
         learn::Page::Play(learn::games::Game::Guess) => LearnFlavor::Guess,
         learn::Page::Play(learn::games::Game::Story { .. }) => LearnFlavor::Story,
         // Unreachable in marking: the picker pages and the board have no DONE box.
-        learn::Page::Menu | learn::Page::Skills | learn::Page::Chess | learn::Page::Trophies
+        learn::Page::Menu | learn::Page::Skills(_) | learn::Page::Chess | learn::Page::Trophies
             | learn::Page::Race(_) => LearnFlavor::Practice,
     }
 }

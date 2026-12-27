@@ -45,10 +45,11 @@ pub enum Page {
     /// The picker: every topic and game as a tick box. Dealt by a mark in
     /// the MENU footer box; a mark in a choice box deals the chosen page.
     Menu,
-    /// The skills picker: every math activity as its own tick box, grouped
-    /// by strand, reached from the menu's MATH SKILLS entry. A mark latches
-    /// that one skill; the footer's MENU box goes back to the menu.
-    Skills,
+    /// A skills picker page (`problems::SKILL_PAGES`): every math activity
+    /// as its own tick box, grouped by strand, reached from the menu's MATH
+    /// SKILLS entry. A mark latches that one skill, the box after the skills
+    /// turns the page, and the footer's MENU box goes back to the menu.
+    Skills(usize),
     /// The chess board is up over the page. The board owns input until its
     /// MENU button closes it; drawing this page draws the menu.
     Chess,
@@ -153,6 +154,15 @@ pub const MENU_LEVELS: u8 = problems::MAX_LEVEL;
 
 fn menu_entries() -> impl Iterator<Item = &'static (&'static str, Pick)> {
     MENU.iter().flat_map(|(_, items)| items.iter())
+}
+
+/// The marks that latch `act` from the first skills page: the page-turn box
+/// first when the skill is on a later page, then the skill's own box.
+pub fn skill_marks(act: problems::Activity) -> Vec<usize> {
+    let Some((page, i)) = problems::skill_place(act) else { return Vec::new() };
+    let mut marks: Vec<usize> = (0..page).map(|p| problems::skills_on_page(p).len()).collect();
+    marks.push(i);
+    marks
 }
 
 /// The choice index of a named menu entry.
@@ -311,7 +321,7 @@ impl Session {
                 self.page = Page::Menu;
                 self.redraw_picker(surf, ui_font)
             }
-            Page::Skills => sheet::draw_skills(surf, ui_font),
+            Page::Skills(p) => sheet::draw_skills(surf, ui_font, *p),
             Page::Trophies => sheet::draw_trophies(surf, ui_font, &self.roster),
             Page::Race(race) => sheet::draw_race(surf, ui_font, race, &self.roster.player().name),
         };
@@ -370,7 +380,7 @@ impl Session {
     /// its hit map. The skills page and the menu are the only pickers.
     pub fn redraw_picker(&self, surf: &mut Surface, ui_font: &FontRef) -> HitMap {
         match self.page {
-            Page::Skills => sheet::draw_skills(surf, ui_font),
+            Page::Skills(p) => sheet::draw_skills(surf, ui_font, p),
             _ => {
                 let names: Vec<&str> = self.roster.players.iter().map(|p| p.name.as_str()).collect();
                 sheet::draw_menu(surf, ui_font, self.ladder.level, &names, self.roster.current)
@@ -425,7 +435,7 @@ impl Session {
     /// Is a picker page up? Both the menu and the skills page route their
     /// choice marks through `choose_menu`.
     pub fn is_menu(&self) -> bool {
-        matches!(self.page, Page::Menu | Page::Skills)
+        matches!(self.page, Page::Menu | Page::Skills(_))
     }
 
     /// The child ticked picker box `i`: act on what it names and deal the
@@ -433,13 +443,19 @@ impl Session {
     /// exists. On the menu the indices follow `MENU`, with the LEVEL boxes
     /// after them; a level pick re-seats the ladder and stays on the menu so
     /// a topic can still be chosen, and CHESS leaves `Page::Chess` up for the
-    /// caller to open the board. On the skills page the indices follow
-    /// `problems::math_skills()`.
+    /// caller to open the board. On a skills page the indices follow
+    /// `problems::skills_on_page`, and the box after the last skill turns
+    /// to the other page.
     pub fn choose_menu(&mut self, i: usize) -> bool {
         self.choice_answered = false;
-        self.focus = if self.page == Page::Skills {
-            match problems::math_skills().get(i) {
+        self.focus = if let Page::Skills(page) = self.page {
+            let acts = problems::skills_on_page(page);
+            match acts.get(i) {
                 Some(&act) => Focus::Practice(problems::Topic::Skill(act)),
+                None if i == acts.len() => {
+                    self.page = Page::Skills((page + 1) % problems::SKILL_PAGES.len());
+                    return true;
+                }
                 None => return false,
             }
         } else {
@@ -448,7 +464,7 @@ impl Session {
                 Some(Pick::Game(g)) => Focus::Game(g),
                 Some(Pick::Race) => Focus::Race,
                 Some(Pick::Skills) => {
-                    self.page = Page::Skills;
+                    self.page = Page::Skills(0);
                     return true;
                 }
                 Some(Pick::Chess) => {
@@ -587,7 +603,7 @@ impl Session {
         !self.is_choice_page()
             && !matches!(
                 self.page,
-                Page::Play(games::Game::Story { .. }) | Page::Menu | Page::Skills | Page::Chess | Page::Trophies
+                Page::Play(games::Game::Story { .. }) | Page::Menu | Page::Skills(_) | Page::Chess | Page::Trophies
                     | Page::Race(_)
             )
     }
@@ -651,7 +667,7 @@ impl Session {
             }
             // The picker pages, the board, and the leaderboard have no DONE
             // box; nothing is ever asked from them.
-            Page::Menu | Page::Skills | Page::Chess | Page::Trophies | Page::Race(_) => String::new(),
+            Page::Menu | Page::Skills(_) | Page::Chess | Page::Trophies | Page::Race(_) => String::new(),
         }
     }
 }
@@ -798,12 +814,16 @@ mod tests {
         let mut s = Session::start_at(2, 5);
         s.open_menu();
         assert!(s.choose_menu(pick(Pick::Skills)), "MATH SKILLS opens the skills page");
-        assert_eq!(s.page, Page::Skills);
+        assert_eq!(s.page, Page::Skills(0));
         assert!(s.is_menu(), "the skills page routes marks like the menu");
         assert!(!s.needs_ink());
-        // Pick bar models: every dealt page is bar models, even across treats.
-        let bar = problems::math_skills().iter().position(|a| *a == problems::Activity::Bar).unwrap();
-        assert!(s.choose_menu(bar));
+        // Pick bar models, on the second page: every dealt page is bar
+        // models, even across treats.
+        let marks = skill_marks(problems::Activity::Bar);
+        assert_eq!(marks.len(), 2, "MORE, then BAR MODELS");
+        for &m in &marks {
+            assert!(s.choose_menu(m));
+        }
         for _ in 0..6 {
             s.record(Verdict::Yes);
             let Page::Practice(ref p) = s.page else { panic!("a skill latch must deal practice") };
@@ -817,7 +837,21 @@ mod tests {
         // A nonsense skill index selects nothing.
         s.open_menu();
         assert!(s.choose_menu(pick(Pick::Skills)));
-        assert!(!s.choose_menu(problems::math_skills().len()));
+        assert!(!s.choose_menu(problems::skills_on_page(0).len() + 1));
+    }
+
+    #[test]
+    fn the_page_turn_box_flips_between_the_two_skills_pages() {
+        let mut s = Session::start_at(2, 5);
+        s.open_menu();
+        assert!(s.choose_menu(pick(Pick::Skills)));
+        let turn = |page| problems::skills_on_page(page).len();
+        assert!(s.choose_menu(turn(0)), "MORE");
+        assert_eq!(s.page, Page::Skills(1));
+        assert!(s.is_menu() && !s.needs_ink());
+        assert!(s.choose_menu(turn(1)), "BACK");
+        assert_eq!(s.page, Page::Skills(0));
+        assert!(!s.choose_menu(turn(0) + 1));
     }
 
     #[test]
@@ -917,13 +951,16 @@ mod tests {
             assert_eq!(s.page == Page::Chess, i == pick(Pick::Chess));
             assert_eq!(s.page == Page::Trophies, i == pick(Pick::Trophies));
         }
-        // And every skills box latches a skill and leaves.
-        for i in 0..problems::math_skills().len() {
+        // And every skills box, on either page, latches its skill and leaves.
+        for act in problems::math_skills() {
             let mut s = Session::start_at(1, 5);
             s.open_menu();
             assert!(s.choose_menu(pick(Pick::Skills)));
-            assert!(s.choose_menu(i), "skill box {i} must select something");
+            for m in skill_marks(act) {
+                assert!(s.choose_menu(m), "{act:?} must select something");
+            }
             assert!(!s.is_menu(), "a skill pick must deal a page");
+            assert_eq!(s.focus, Focus::Practice(problems::Topic::Skill(act)));
         }
     }
 
@@ -1034,8 +1071,9 @@ mod tests {
         let mut s = Session::start_at(2, 5);
         s.open_menu();
         assert!(s.choose_menu(pick(Pick::Skills)));
-        let name = problems::math_skills().iter().position(|a| *a == problems::Activity::NameShape).unwrap();
-        assert!(s.choose_menu(name));
+        for m in skill_marks(problems::Activity::NameShape) {
+            assert!(s.choose_menu(m));
+        }
         assert!(s.is_choice_page());
         assert!(!s.needs_ink(), "a tick needs no ink in a blank");
         let right = s.as_practice().unwrap().choice_answer().unwrap();
