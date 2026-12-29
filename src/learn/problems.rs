@@ -82,7 +82,26 @@ pub enum Kind {
     /// Copywork from McGuffey's First Eclectic Reader: trace the dashed
     /// sentence, then copy it below, in print or in cursive.
     Copy { line: &'static str, cursive: bool },
+    /// Taking away across ten: `a - b` with a bond under `a` splitting it
+    /// into 10 and its ones, and the step `10 - b` printed under the ten (a
+    /// blank once `faded`). The child writes the difference.
+    TakeFromTen { a: u32, b: u32, faded: bool },
+    /// A double or a near double: `a + b` with one addend equal to the other
+    /// or one more, drawn as two rows of dots. A near double prints its double
+    /// as a step (a blank once `faded`); the child writes the sum.
+    Doubles { a: u32, b: u32, faded: bool },
+    /// Adding or taking away 9 as ten and one back: `a ± 9` over a number
+    /// line with a ten-jump and a one-step back. The step `a ± 10` is printed
+    /// (a blank once `faded`); the child writes the answer.
+    Nine { a: u32, op: Op, faded: bool },
 }
+
+/// Printed strategy steps a child must get right before one becomes a
+/// blank of their own to fill.
+pub const FADE_AFTER: u32 = 3;
+
+/// Every strategy whose step can fade, by the key `Problem::strategy` gives.
+pub const STRATEGIES: &[&str] = &["take_ten", "near_double", "nine"];
 
 /// The flat shapes Learn draws and asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -589,7 +608,35 @@ impl Problem {
             Kind::QuickSum { a, op, b, .. } => apply(*a, *op, *b).to_string(),
             Kind::Story { answer, .. } => answer.to_string(),
             Kind::Copy { line, .. } => (*line).to_string(),
+            Kind::TakeFromTen { a, b, .. } => (a - b).to_string(),
+            Kind::Doubles { a, b, .. } => (a + b).to_string(),
+            Kind::Nine { a, op, .. } => apply(*a, *op, 9).to_string(),
         }
+    }
+
+    /// The strategy a problem teaches, as the players file names it, when
+    /// its step can fade. Plain doubles have no step, so never fade.
+    pub fn strategy(&self) -> Option<&'static str> {
+        match self.kind {
+            Kind::TakeFromTen { .. } => Some("take_ten"),
+            Kind::Doubles { a, b, .. } if a != b => Some("near_double"),
+            Kind::Nine { .. } => Some("nine"),
+            _ => None,
+        }
+    }
+
+    /// Is the strategy's step a blank for the child to fill?
+    pub fn is_faded(&self) -> bool {
+        matches!(
+            self.kind,
+            Kind::TakeFromTen { faded: true, .. } | Kind::Doubles { faded: true, .. } | Kind::Nine { faded: true, .. }
+        )
+    }
+
+    /// Boxes the page draws for this problem: the answer, and a faded step.
+    #[cfg(test)]
+    pub fn blank_count(&self) -> usize {
+        1 + usize::from(self.is_faded())
     }
 
     /// The old schoolbook a page is taken from, credited under the prompt.
@@ -769,6 +816,35 @@ impl Problem {
                  YES if the lower copy is readable as the sentence (missing punctuation is fine), \
                  ALMOST if a word is missing or shaky but recognizable, NO if missing or unreadable",
                 style = if *cursive { " in cursive" } else { "" }
+            ),
+            Kind::TakeFromTen { a, b, faded } => format!(
+                "the take-away {a} - {b} = ___ with {a} split into 10 and {ones}, and the step 10 - {b} = {step} {shown}; \
+                 the child wrote the answer in the box beside the take-away (correct answer {expected}). \
+                 If a hint is needed: Take it from the ten, then add what is left",
+                ones = a - 10,
+                step = 10 - b,
+                shown = if *faded { "left for the child to fill" } else { "printed" }
+            ),
+            Kind::Doubles { a, b, faded } if a != b => format!(
+                "the sum {a} + {b} = ___ drawn as two rows of dots, with the double {d} + {d} = {dd} {shown}; \
+                 the child wrote the sum in the box beside it (correct answer {expected}). \
+                 If a hint is needed: Find the double, then add one more",
+                d = a.min(b),
+                dd = 2 * a.min(b),
+                shown = if *faded { "left for the child to fill" } else { "printed" }
+            ),
+            Kind::Doubles { a, b, .. } => format!(
+                "the double {a} + {b} = ___ drawn as two equal rows of dots; the child wrote the sum (correct answer {expected}). \
+                 If a hint is needed: Two the same: count one row, then double it"
+            ),
+            Kind::Nine { a, op, faded } => format!(
+                "the equation {a} {g} 9 = ___ over a number line with a jump of ten and one step back, and the step \
+                 {a} {g} 10 = {step} {shown}; the child wrote the answer in the box beside the equation (correct answer {expected}). \
+                 If a hint is needed: {hint}",
+                g = op.glyph(),
+                step = apply(*a, *op, 10),
+                shown = if *faded { "left for the child to fill" } else { "printed" },
+                hint = if *op == Op::Add { "Add ten, then take one back" } else { "Take ten, then add one back" }
             ),
         }
     }
@@ -957,26 +1033,27 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
         (Topic::Shapes, 2) => &[NameShape, DrawShape, CountShapes, FindShape, ShapeSides, ShapePattern],
         (Topic::Shapes, _) => &[ShapeSides, NameShape, CountShapes, ShapePattern, FindShape, DrawShape],
         (Topic::Math, 1) => &[Count, Bond, QuickSums, Compare],
-        (Topic::Math, 2) => &[Bond, MakeTen, Equation, BondChain, QuickSums, Compare, NumberLine, Bar, BridgeTen,
-            Story],
-        (Topic::Math, 3) => &[Bond, ColumnAdd, Equation, BondChain, NumberLine, Bar, BridgeTen, ColumnSub,
-            MakeTen, PlaceValue, CompareBars, SkipCount, Story],
-        (Topic::Math, 4) => &[Array, Groups, TimesFacts, ColumnAdd, Equation, BondChain, Share, ColumnSub,
-            PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount, Story],
-        (Topic::Math, 5) => &[ColumnAdd, TimesFacts, MissingFactor, ColumnSub, Groups, DivideFacts, BondChain,
-            Bar, CompareBars, HundredWindow, SkipCount, Story],
+        (Topic::Math, 2) => &[Bond, MakeTen, Equation, BondChain, QuickSums, Doubles, Compare, NumberLine, Bar,
+            BridgeTen, Story],
+        (Topic::Math, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, BondChain, NumberLine, Bar, BridgeTen,
+            Doubles, ColumnSub, MakeTen, PlaceValue, CompareBars, SkipCount, Story],
+        (Topic::Math, 4) => &[Array, Groups, TimesFacts, TakeFromTen, ColumnAdd, Equation, AddNine, BondChain, Share,
+            ColumnSub, Doubles, PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount, Story],
+        (Topic::Math, 5) => &[ColumnAdd, TimesFacts, MissingFactor, AddNine, ColumnSub, Groups, DivideFacts,
+            BondChain, Bar, CompareBars, HundredWindow, SkipCount, Story],
         // Level 6 (the clamp ends here): level 5's activities until the
         // strategy kinds join it.
         (Topic::Math, _) => &[ColumnAdd, TimesFacts, MissingFactor, ColumnSub, Groups, DivideFacts, BondChain,
             Bar, CompareBars, HundredWindow, SkipCount, Story],
         (Topic::Mix, 1) => &[Count, Bond, WriteNumbers, FindShape, Trace, Compare, DrawShape, CountShapes],
-        (Topic::Mix, 2) => &[Bond, MakeTen, WriteNumbers, Equation, CountShapes, Trace, BondChain, NameShape,
-            Compare, NumberLine, ShapePattern, Bar, BridgeTen],
-        (Topic::Mix, 3) => &[Bond, ColumnAdd, Equation, ShapeSides, Trace, BondChain, WriteNumbers, NumberLine,
-            Bar, BridgeTen, ColumnSub, ShapePattern, PlaceValue, CompareBars, SkipCount, Story],
-        (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, Groups, TimesFacts, BondChain, ShapeSides, ColumnSub,
-            PlaceValue, Share, HundredWindow, DivideFacts, CountShapes, Bar, CompareBars, SkipCount, Story, Copy],
-        (Topic::Mix, 5) => &[ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, ShapeSides, Groups,
+        (Topic::Mix, 2) => &[Bond, MakeTen, WriteNumbers, Equation, CountShapes, Trace, Doubles, BondChain,
+            NameShape, Compare, NumberLine, ShapePattern, Bar, BridgeTen],
+        (Topic::Mix, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, ShapeSides, Trace, BondChain, WriteNumbers,
+            NumberLine, Doubles, Bar, BridgeTen, ColumnSub, ShapePattern, PlaceValue, CompareBars, SkipCount, Story],
+        (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, TakeFromTen, Groups, TimesFacts, BondChain, AddNine,
+            ShapeSides, ColumnSub, Doubles, PlaceValue, Share, HundredWindow, DivideFacts, CountShapes, Bar,
+            CompareBars, SkipCount, Story, Copy],
+        (Topic::Mix, 5) => &[ColumnAdd, TimesFacts, Copy, AddNine, ColumnSub, MissingFactor, ShapeSides, Groups,
             DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount, Story],
         // Level 6, as for Math above.
         (Topic::Mix, _) => &[ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, ShapeSides, Groups,
@@ -1018,6 +1095,9 @@ pub enum Activity {
     QuickSums,
     Story,
     Copy,
+    TakeFromTen,
+    Doubles,
+    AddNine,
 }
 
 /// The skills picker's pages, each a list of strands of the curriculum, in
@@ -1043,6 +1123,7 @@ pub const SKILL_PAGES: &[&[(&str, &[Activity])]] = &[
                 Activity::QuickSums,
             ],
         ),
+        ("SMART STRATEGIES", &[Activity::TakeFromTen, Activity::Doubles, Activity::AddNine]),
     ],
     &[
         ("STORIES & BAR MODELS", &[Activity::Story, Activity::Bar, Activity::CompareBars]),
@@ -1125,6 +1206,9 @@ impl Activity {
             QuickSums => &[QuickSums],
             Story => &[Story],
             Copy => &[Copy],
+            TakeFromTen => &[TakeFromTen],
+            Doubles => &[Doubles],
+            AddNine => &[AddNine],
         }
     }
 
@@ -1165,6 +1249,9 @@ impl Activity {
             QuickSums => "QUICK SUMS",
             Story => "STORY SUMS",
             Copy => "COPYWORK",
+            TakeFromTen => "TAKE FROM TEN",
+            Doubles => "DOUBLES",
+            AddNine => "ADD OR TAKE 9",
         }
     }
 }
@@ -1244,15 +1331,19 @@ fn page_prompt(act: Activity, n: usize) -> &'static str {
         Trace => "TRACE IT, THEN WRITE IT",
         Story => "READ IT, THEN WRITE THE ANSWER",
         Copy => "TRACE IT, THEN COPY IT",
+        TakeFromTen => "TAKE IT FROM THE TEN",
+        Doubles => "USE A DOUBLE",
+        AddNine => "USE TEN, THEN ONE BACK",
     }
 }
 
-/// Generate the `rot`-th page at `level`, within `topic`'s rotation.
-pub fn generate_set(level: u8, topic: Topic, rot: usize, rng: &mut Rng) -> Set {
+/// Generate the `rot`-th page at `level`, within `topic`'s rotation, for a
+/// child who has earned the faded step of each strategy in `earned`.
+pub fn generate_set(level: u8, topic: Topic, rot: usize, rng: &mut Rng, earned: &[&str]) -> Set {
     let acts = rotation(level.clamp(MIN_LEVEL, MAX_LEVEL), topic);
     let act = acts[rot % acts.len()];
     let n = per_page(act, rng);
-    let items: Vec<Problem> = (0..n).map(|_| problem_for(act, level, rng)).collect();
+    let items: Vec<Problem> = (0..n).map(|_| deal(act, level, rng, earned)).collect();
     // A page of one says its own problem's line ("HOW MANY TRIANGLES?"); a
     // worksheet row says the activity's.
     let prompt = if n == 1 { items[0].prompt } else { page_prompt(act, n) };
@@ -1266,8 +1357,16 @@ pub fn generate(level: u8, topic: Topic, rot: usize, rng: &mut Rng) -> Problem {
     problem_for(acts[rot % acts.len()], level, rng)
 }
 
-/// One problem of `act`, sized to `level`.
+/// One problem of `act`, sized to `level`, every strategy step printed.
+#[cfg(test)]
 fn problem_for(act: Activity, level: u8, rng: &mut Rng) -> Problem {
+    deal(act, level, rng, &[])
+}
+
+/// One problem of `act`, sized to `level`. A strategy whose key is in
+/// `earned` deals with its step as a blank.
+fn deal(act: Activity, level: u8, rng: &mut Rng, earned: &[&str]) -> Problem {
+    let faded = |key: &str| earned.contains(&key);
     match act {
         Activity::Count => {
             let shown = rng.range(1, 5);
@@ -1541,6 +1640,34 @@ fn problem_for(act: Activity, level: u8, rng: &mut Rng) -> Problem {
             shape_question(level, target, act == Activity::FindShape, rng)
         }
         Activity::QuickSums => sum_question(quick_sum(level, rng), rng),
+        Activity::TakeFromTen => {
+            // The ones alone cannot pay: `b` is more than `a`'s ones, so the
+            // take-away must cross the ten.
+            let a = rng.range(11, 18);
+            let b = rng.range((a - 9).max(6), 9);
+            Problem { kind: Kind::TakeFromTen { a, b, faded: faded("take_ten") }, prompt: "TAKE IT FROM THE TEN" }
+        }
+        Activity::Doubles => {
+            // Plain doubles to 5 + 5 first; from level 3, near doubles to
+            // 9 + 10, the bigger addend on either side.
+            if level <= 2 {
+                let a = rng.range(1, 5);
+                Problem { kind: Kind::Doubles { a, b: a, faded: false }, prompt: "DOUBLE IT" }
+            } else {
+                let d = rng.range(3, 9);
+                let (a, b) = if rng.range(0, 1) == 0 { (d, d + 1) } else { (d + 1, d) };
+                Problem { kind: Kind::Doubles { a, b, faded: faded("near_double") }, prompt: "USE A DOUBLE" }
+            }
+        }
+        Activity::AddNine => {
+            if rng.range(0, 1) == 0 {
+                let a = rng.range(11, 89);
+                Problem { kind: Kind::Nine { a, op: Op::Add, faded: faded("nine") }, prompt: "ADD 10, THEN TAKE 1 BACK" }
+            } else {
+                let a = rng.range(19, 99);
+                Problem { kind: Kind::Nine { a, op: Op::Sub, faded: faded("nine") }, prompt: "TAKE 10, THEN ADD 1 BACK" }
+            }
+        }
         Activity::DrawShape => {
             use Shape::*;
             let pool: &[Shape] = if level <= 2 { &[Circle, Triangle, Square, Rectangle] } else { &[Triangle, Square, Rectangle, Pentagon, Hexagon] };
@@ -1746,6 +1873,9 @@ mod tests {
                             | (Kind::FindShape { .. }, Activity::FindShape)
                             | (Kind::QuickSum { .. }, Activity::QuickSums)
                             | (Kind::Story { .. }, Activity::Story)
+                            | (Kind::TakeFromTen { .. }, Activity::TakeFromTen)
+                            | (Kind::Doubles { .. }, Activity::Doubles)
+                            | (Kind::Nine { .. }, Activity::AddNine)
                     );
                     assert!(same, "skill {act:?} at level {level} dealt {:?}", p.kind);
                 }
@@ -1764,7 +1894,7 @@ mod tests {
         for (i, a) in skills.iter().enumerate() {
             assert!(!skills[..i].contains(a), "{a:?} sits in two skill groups");
         }
-        assert_eq!(skills.len(), 29, "every math activity has a box");
+        assert_eq!(skills.len(), 32, "every math activity has a box");
     }
 
     #[test]
@@ -1890,7 +2020,7 @@ mod tests {
         for level in 1..=4 {
             for topic in [Topic::Mix, Topic::Math, Topic::Writing] {
                 for rot in 0..10 {
-                    let set = generate_set(level, topic, rot, &mut rng);
+                    let set = generate_set(level, topic, rot, &mut rng, &[]);
                     assert!((1..=4).contains(&set.items.len()));
                     let d = std::mem::discriminant(&set.items[0].kind);
                     assert!(set.items.iter().all(|p| std::mem::discriminant(&p.kind) == d),
@@ -1901,7 +2031,8 @@ mod tests {
                         | Kind::BridgeTen { .. } | Kind::TraceNumber { .. } | Kind::Groups { .. }
                         | Kind::ShapeSides { .. } | Kind::CountShapes { .. } | Kind::ShapePattern { .. }
                         | Kind::DrawShape { .. } | Kind::NameShape { .. } | Kind::FindShape { .. }
-                        | Kind::QuickSum { .. } | Kind::Story { .. } | Kind::Copy { .. });
+                        | Kind::QuickSum { .. } | Kind::Story { .. } | Kind::Copy { .. }
+                        | Kind::TakeFromTen { .. } | Kind::Doubles { .. } | Kind::Nine { .. });
                     if solo_only {
                         assert_eq!(set.items.len(), 1, "{:?} needs the whole page", set.items[0].kind);
                     } else {
@@ -2070,7 +2201,7 @@ mod tests {
         let mut rng = Rng::new(9);
         for level in 1..=MAX_LEVEL {
             for rot in 0..10 {
-                let set = generate_set(level, Topic::Numbers, rot, &mut rng);
+                let set = generate_set(level, Topic::Numbers, rot, &mut rng, &[]);
                 assert!(set.items.iter().all(|p| matches!(p.kind, Kind::TraceNumber { .. })));
             }
         }
@@ -2234,7 +2365,7 @@ mod tests {
     fn a_shape_page_says_its_own_question() {
         let mut rng = Rng::new(4);
         for rot in 0..12 {
-            let set = generate_set(3, Topic::Shapes, rot, &mut rng);
+            let set = generate_set(3, Topic::Shapes, rot, &mut rng, &[]);
             assert_eq!(set.items.len(), 1);
             assert_eq!(set.prompt, set.items[0].prompt);
             if let Kind::CountShapes { target, .. } = set.items[0].kind {
@@ -2274,13 +2405,13 @@ mod tests {
         let mut rng = Rng::new(17);
         for topic in [Topic::Mix, Topic::Math, Topic::Writing, Topic::Numbers, Topic::Shapes] {
             for rot in 0..30 {
-                let set = generate_set(6, topic, rot, &mut rng);
+                let set = generate_set(6, topic, rot, &mut rng, &[]);
                 assert!(!set.items.is_empty());
             }
         }
         for act in math_skills() {
             for rot in 0..5 {
-                assert!(!generate_set(6, Topic::Skill(act), rot, &mut rng).items.is_empty());
+                assert!(!generate_set(6, Topic::Skill(act), rot, &mut rng, &[]).items.is_empty());
             }
         }
     }
@@ -2292,5 +2423,109 @@ mod tests {
             let Kind::Story { text, .. } = problem_for(Activity::Story, 6, &mut rng).kind else { panic!("not a story") };
             assert!(STORIES.iter().any(|&(l, t, _)| l == 5 && t == text));
         }
+    }
+
+    #[test]
+    fn take_from_ten_always_crosses_the_ten() {
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::TakeFromTen, 200) {
+                let Kind::TakeFromTen { a, b, faded } = kind else { panic!("{kind:?}") };
+                assert!((11..=18).contains(&a) && (6..=9).contains(&b), "{a} - {b}");
+                assert!(b > a - 10, "{a} - {b}: the ones alone can pay");
+                assert!(!faded, "nothing fades unless earned");
+                let p = Problem { kind, prompt: "" };
+                assert_eq!(p.expected(), (a - b).to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn doubles_are_plain_to_five_then_near_doubles_to_nine_and_ten() {
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::Doubles, 200) {
+                let Kind::Doubles { a, b, .. } = kind else { panic!("{kind:?}") };
+                if level <= 2 {
+                    assert!(a == b && (1..=5).contains(&a), "level {level}: {a} + {b}");
+                } else {
+                    assert_eq!(a.abs_diff(b), 1, "level {level}: {a} + {b} is not a near double");
+                    assert!(a.min(b) >= 3 && a.max(b) <= 10, "{a} + {b}");
+                }
+                assert_eq!(Problem { kind, prompt: "" }.expected(), (a + b).to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn adding_or_taking_nine_stays_in_two_digits() {
+        let mut ops = (0, 0);
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::AddNine, 200) {
+                let Kind::Nine { a, op, .. } = kind else { panic!("{kind:?}") };
+                let answer = match op {
+                    Op::Add => {
+                        ops.0 += 1;
+                        assert!((11..=89).contains(&a));
+                        a + 9
+                    }
+                    Op::Sub => {
+                        ops.1 += 1;
+                        assert!((19..=99).contains(&a));
+                        a - 9
+                    }
+                    _ => panic!("{op:?}"),
+                };
+                assert!((10..=98).contains(&answer));
+                assert_eq!(Problem { kind, prompt: "" }.expected(), answer.to_string());
+            }
+        }
+        assert!(ops.0 > 100 && ops.1 > 100, "both adding and taking away deal");
+    }
+
+    #[test]
+    fn a_strategy_deals_faded_only_when_earned_and_plain_doubles_never() {
+        let mut rng = Rng::new(3);
+        for (act, key) in [(Activity::TakeFromTen, "take_ten"), (Activity::Doubles, "near_double"), (Activity::AddNine, "nine")] {
+            for _ in 0..20 {
+                let printed = deal(act, 4, &mut rng, &["other"]);
+                assert!(!printed.is_faded() && printed.strategy() == Some(key));
+                let faded = deal(act, 4, &mut rng, &[key]);
+                assert!(faded.is_faded() && faded.blank_count() == 2);
+            }
+            assert!(STRATEGIES.contains(&key));
+        }
+        for _ in 0..20 {
+            let p = deal(Activity::Doubles, 2, &mut rng, STRATEGIES);
+            assert!(!p.is_faded() && p.strategy().is_none(), "a plain double has no step to fade");
+        }
+    }
+
+    #[test]
+    fn each_strategy_brief_carries_its_hint() {
+        let cases = [
+            (Kind::TakeFromTen { a: 13, b: 8, faded: false }, "Take it from the ten"),
+            (Kind::Doubles { a: 4, b: 4, faded: false }, "Two the same"),
+            (Kind::Doubles { a: 6, b: 7, faded: true }, "Find the double"),
+            (Kind::Nine { a: 34, op: Op::Add, faded: false }, "Add ten, then take one back"),
+            (Kind::Nine { a: 52, op: Op::Sub, faded: false }, "Take ten, then add one back"),
+        ];
+        for (kind, hint) in cases {
+            let p = Problem { kind, prompt: "" };
+            let brief = p.brief();
+            assert!(brief.contains(hint), "{brief}");
+            assert!(brief.contains(&format!("correct answer {}", p.expected())), "{brief}");
+        }
+    }
+
+    #[test]
+    fn the_strategies_rotate_at_their_levels() {
+        let has = |level, topic, act| rotation(level, topic).contains(&act);
+        for topic in [Topic::Math, Topic::Mix] {
+            assert!(has(2, topic, Activity::Doubles));
+            assert!(has(3, topic, Activity::TakeFromTen) && has(3, topic, Activity::Doubles));
+            assert!(has(4, topic, Activity::TakeFromTen) && has(4, topic, Activity::Doubles) && has(4, topic, Activity::AddNine));
+            assert!(has(5, topic, Activity::AddNine));
+            assert!(!has(1, topic, Activity::Doubles) && !has(2, topic, Activity::AddNine));
+        }
+        assert_eq!(skill_place(Activity::TakeFromTen).map(|(page, _)| page), Some(0), "SMART STRATEGIES is on page 1");
     }
 }

@@ -499,8 +499,8 @@ fn learn_sheets(dir: &str) -> i32 {
         let story = learn::problems::Topic::Skill(learn::problems::Activity::Story);
         let copy_rot = if level >= 4 { 0 } else { 1 };
         let pages = [
-            ("story", learn::problems::generate_set(level, story, 0, &mut rng)),
-            ("copy", learn::problems::generate_set(level, learn::problems::Topic::Writing, copy_rot, &mut rng)),
+            ("story", learn::problems::generate_set(level, story, 0, &mut rng, &[])),
+            ("copy", learn::problems::generate_set(level, learn::problems::Topic::Writing, copy_rot, &mut rng, &[])),
         ];
         for (name, set) in pages {
             let header = learn::sheet::Header { player: "LEARN", level, streak: 0, score: 0 };
@@ -566,6 +566,32 @@ fn learn_sheets(dir: &str) -> i32 {
             return 1;
         }
         println!("{path}");
+    }
+    // Each strategy printed, then faded as a child who has earned it sees
+    // it, at a level that deals it.
+    {
+        use learn::problems::{Activity, Topic, STRATEGIES};
+        for (name, act, level) in [
+            ("take-ten", Activity::TakeFromTen, 3u8),
+            ("doubles", Activity::Doubles, 2),
+            ("near-doubles", Activity::Doubles, 3),
+            ("nine", Activity::AddNine, 4),
+        ] {
+            for (form, earned) in [("printed", &[][..]), ("faded", STRATEGIES)] {
+                let mut rng = learn::problems::Rng::new(5 + level as u32);
+                for rot in 0..2 {
+                    let set = learn::problems::generate_set(level, Topic::Skill(act), rot, &mut rng, earned);
+                    let header = learn::sheet::Header { player: "LEARN", level, streak: 0, score: 0 };
+                    learn::sheet::draw(&mut surf, &ui_font, &set, &header);
+                    let path = format!("{dir}/learn-{name}-{form}-{rot}.png");
+                    if let Err(e) = dump_page(&surf, &path) {
+                        eprintln!("g-pad: write {path}: {e}");
+                        return 1;
+                    }
+                    println!("{path}");
+                }
+            }
+        }
     }
     // Bond chains at each size, as dealt and after a first correct answer.
     for level in [2u8, 3, 4] {

@@ -192,50 +192,55 @@ pub fn draw(surf: &mut Surface, ui_font: &FontRef, set: &Set, header: &Header) -
             // The question number, out in the margin where figures never go.
             print_tight_centered(surf, ui_font, &format!("{}", i + 1), 38.0, (MARGIN / 2) as i32, band.mid(), BLACK);
         }
-        let blank = match &problem.kind {
+        let boxes: Vec<BBox> = match &problem.kind {
             // The full-page figures: always alone on their sheet.
-            Kind::Bond { parts, blank, whole } => draw_bond(surf, ui_font, *whole, *parts, *blank),
-            Kind::TenFrame { shown, make_ten } => draw_ten_frame(surf, ui_font, *shown, *make_ten),
-            Kind::Array { rows, cols } => draw_array(surf, ui_font, *rows, *cols),
-            Kind::Share { total, groups } => draw_share(surf, ui_font, *total, *groups),
-            Kind::Trace { word } => draw_trace(surf, ui_font, word),
-            Kind::Copy { line, cursive } => draw_copy(surf, ui_font, line, *cursive),
-            Kind::Story { text, .. } => draw_story(surf, ui_font, text),
-            Kind::BondChain(chain) => draw_bond_chain(surf, ui_font, chain),
-            Kind::BridgeTen { a, b } => draw_bridge_ten(surf, ui_font, *a, *b),
-            Kind::TraceNumber { number } => draw_trace(surf, ui_font, &number.to_string()),
-            Kind::Groups { groups, each } => draw_groups(surf, ui_font, *groups, *each),
-            Kind::ShapeSides { shape, corners } => draw_shape_sides(surf, ui_font, *shape, *corners),
-            Kind::CountShapes { target, scene } => draw_count_shapes(surf, ui_font, *target, scene),
-            Kind::ShapePattern { cycle, shown } => draw_shape_pattern(surf, cycle, *shown),
-            Kind::DrawShape { .. } => draw_shape_frame(surf),
+            Kind::Bond { parts, blank, whole } => vec![draw_bond(surf, ui_font, *whole, *parts, *blank)],
+            Kind::TenFrame { shown, make_ten } => vec![draw_ten_frame(surf, ui_font, *shown, *make_ten)],
+            Kind::Array { rows, cols } => vec![draw_array(surf, ui_font, *rows, *cols)],
+            Kind::Share { total, groups } => vec![draw_share(surf, ui_font, *total, *groups)],
+            Kind::Trace { word } => vec![draw_trace(surf, ui_font, word)],
+            Kind::Copy { line, cursive } => vec![draw_copy(surf, ui_font, line, *cursive)],
+            Kind::Story { text, .. } => vec![draw_story(surf, ui_font, text)],
+            Kind::BondChain(chain) => vec![draw_bond_chain(surf, ui_font, chain)],
+            Kind::BridgeTen { a, b } => vec![draw_bridge_ten(surf, ui_font, *a, *b)],
+            Kind::TraceNumber { number } => vec![draw_trace(surf, ui_font, &number.to_string())],
+            Kind::Groups { groups, each } => vec![draw_groups(surf, ui_font, *groups, *each)],
+            Kind::ShapeSides { shape, corners } => vec![draw_shape_sides(surf, ui_font, *shape, *corners)],
+            Kind::CountShapes { target, scene } => vec![draw_count_shapes(surf, ui_font, *target, scene)],
+            Kind::ShapePattern { cycle, shown } => vec![draw_shape_pattern(surf, cycle, *shown)],
+            Kind::DrawShape { .. } => vec![draw_shape_frame(surf)],
             Kind::NameShape { shape, options } => {
                 choices = draw_name_shape(surf, ui_font, *shape, options);
-                span(&choices)
+                vec![span(&choices)]
             }
             Kind::FindShape { options, .. } => {
                 choices = draw_find_shape(surf, options);
-                span(&choices)
+                vec![span(&choices)]
             }
             Kind::QuickSum { a, op, b, options } => {
                 choices = draw_quick_sum(surf, ui_font, *a, *op, *b, options);
-                span(&choices)
+                vec![span(&choices)]
             }
+            // The strategies: the answer box, after a faded step's box.
+            Kind::TakeFromTen { a, b, faded } => draw_take_from_ten(surf, ui_font, *a, *b, *faded),
+            Kind::Doubles { a, b, faded } => draw_doubles(surf, ui_font, *a, *b, *faded),
+            Kind::Nine { a, op, faded } => draw_nine(surf, ui_font, *a, *op, *faded),
             // The band figures: scale to their slice of the page.
-            Kind::Equation { a, op, b } => draw_equation(surf, ui_font, *a, *op, *b, band),
-            Kind::Bar { whole, parts, blank } => draw_bar(surf, ui_font, *whole, *parts, *blank, band),
-            Kind::NumberLine { from, delta, top } => draw_number_line(surf, ui_font, *from, *delta, *top, band),
-            Kind::PlaceValue { tens, ones } => draw_place_value(surf, ui_font, *tens, *ones, band),
-            Kind::HundredWindow { center } => draw_hundred_window(surf, ui_font, *center, band),
-            Kind::Compare { left, right } => draw_compare(surf, ui_font, *left, *right, band),
-            Kind::CompareBars { big, small } => draw_compare_bars(surf, ui_font, *big, *small, band),
-            Kind::SkipCount { start, step } => draw_skip_count(surf, ui_font, *start, *step, band),
-            Kind::Column { a, op, b } => draw_column(surf, ui_font, *a, *op, *b, band),
-            Kind::MissingFactor { a, product } => equation_with_box_sized(
+            Kind::Equation { a, op, b } => vec![draw_equation(surf, ui_font, *a, *op, *b, band)],
+            Kind::Bar { whole, parts, blank } => vec![draw_bar(surf, ui_font, *whole, *parts, *blank, band)],
+            Kind::NumberLine { from, delta, top } => vec![draw_number_line(surf, ui_font, *from, *delta, *top, band)],
+            Kind::PlaceValue { tens, ones } => vec![draw_place_value(surf, ui_font, *tens, *ones, band)],
+            Kind::HundredWindow { center } => vec![draw_hundred_window(surf, ui_font, *center, band)],
+            Kind::Compare { left, right } => vec![draw_compare(surf, ui_font, *left, *right, band)],
+            Kind::CompareBars { big, small } => vec![draw_compare_bars(surf, ui_font, *big, *small, band)],
+            Kind::SkipCount { start, step } => vec![draw_skip_count(surf, ui_font, *start, *step, band)],
+            Kind::Column { a, op, b } => vec![draw_column(surf, ui_font, *a, *op, *b, band)],
+            Kind::MissingFactor { a, product } => vec![equation_with_box_sized(
                 surf, ui_font, &format!("{a} x "), &format!(" = {product}"), band.mid(), band_sizes(band),
-            ),
+            )],
         };
-        blanks.push(blank);
+        // Every box DONE wants, in order; the last is the answer.
+        blanks.extend(boxes);
     }
 
     // A tick-box page has no DONE: the tick is the answer, and nothing on
@@ -429,6 +434,133 @@ fn draw_bridge_ten(surf: &mut Surface, font: &FontRef, a: u32, b: u32) -> BBox {
         print_tight_centered(surf, font, &value.to_string(), 90.0, x, by, BLACK);
     }
     answer
+}
+
+/// A printed strategy step, `lead` then its result, centered on `cy`: the
+/// result printed, or, once the child has earned it, a box for them to fill.
+/// Returns the box when there is one. A step sits on its own row, well clear
+/// of the answer box, so ink in it never reaches the answer's crop.
+fn step_row(surf: &mut Surface, font: &FontRef, lead: &str, result: u32, faded: bool, cy: i32) -> Option<BBox> {
+    let px = 84.0;
+    if faded {
+        let (bw, bh) = box_size();
+        Some(equation_with_box_sized(surf, font, lead, "", cy, (px, bw * 3 / 4, bh * 3 / 4)))
+    } else {
+        print_tight_centered(surf, font, &format!("{lead}{result}"), px, (W / 2) as i32, cy, BLACK);
+        None
+    }
+}
+
+/// The step box, if any, then the answer: the order `HitMap::blanks` wants.
+fn step_then_answer(step: Option<BBox>, answer: BBox) -> Vec<BBox> {
+    step.into_iter().chain([answer]).collect()
+}
+
+/// `tokens` then an answer box as one centered row at the full-page size.
+/// Returns the box and each token's center x.
+fn row_with_box(surf: &mut Surface, font: &FontRef, tokens: &[String], cy: i32) -> (BBox, Vec<i32>) {
+    let px = 120.0;
+    let gap = 36;
+    let (bw, bh) = box_size();
+    let widths: Vec<i32> = tokens.iter().map(|t| tight_width(font, t, px)).collect();
+    let total = widths.iter().sum::<i32>() + gap * tokens.len() as i32 + bw;
+    let mut x = (W as i32 - total) / 2;
+    let mut centers = Vec::new();
+    for (t, w) in tokens.iter().zip(&widths) {
+        print_tight_at(surf, font, t, px, x, cy, BLACK);
+        centers.push(x + w / 2);
+        x += w + gap;
+    }
+    (answer_box(surf, x, cy - bh / 2, bw, bh), centers)
+}
+
+/// Taking away across ten: `a - b = [ ]`, a bond under `a` splitting it into
+/// 10 and its ones, and under the ten the step `10 - b`, printed or a box.
+fn draw_take_from_ten(surf: &mut Surface, font: &FontRef, a: u32, b: u32, faded: bool) -> Vec<BBox> {
+    let cy = (H * 28 / 100) as i32;
+    let tokens = [a.to_string(), "-".to_string(), b.to_string(), "=".to_string()];
+    let (answer, centers) = row_with_box(surf, font, &tokens, cy);
+    let a_cx = centers[0];
+    let r = (W * 6 / 100) as i32;
+    let top = cy + tight_text_height(font, &a.to_string(), 120.0) / 2 + 24;
+    let by = cy + (H * 16 / 100) as i32;
+    let dx = (W * 9 / 100) as i32;
+    let ten_x = a_cx - dx;
+    for (x, value) in [(ten_x, 10), (a_cx + dx, a - 10)] {
+        line(surf, a_cx, top, x, by, 4, BLACK);
+        surf.stamp(x, by, r - 3, WHITE);
+        ring(surf, x, by, r, 5, BLACK);
+        print_tight_centered(surf, font, &value.to_string(), 90.0, x, by, BLACK);
+    }
+    let step = step_row(surf, font, &format!("10 - {b} = "), 10 - b, faded, by + (H * 17 / 100) as i32);
+    step_then_answer(step, answer)
+}
+
+/// A double or a near double: `a + b = [ ]` over two rows of dots, the
+/// first `a`, the second `b`, lined up so the pairs show; a near double's
+/// extra dot is ringed, and its double printed as a step (or a box).
+fn draw_doubles(surf: &mut Surface, font: &FontRef, a: u32, b: u32, faded: bool) -> Vec<BBox> {
+    let cy = (H * 26 / 100) as i32;
+    let (answer, _) = row_with_box(surf, font, &[a.to_string(), "+".to_string(), b.to_string(), "=".to_string()], cy);
+    let gap = (W * 7 / 100) as i32;
+    let x0 = (W as i32 - (a.max(b) as i32 - 1) * gap) / 2;
+    let rows = [(a, (H * 41 / 100) as i32), (b, (H * 49 / 100) as i32)];
+    let double = a.min(b);
+    for (n, y) in rows {
+        for k in 0..n as i32 {
+            let x = x0 + k * gap;
+            surf.stamp(x, y, gap * 24 / 100, BLACK);
+            if k as u32 == double {
+                ring(surf, x, y, gap * 42 / 100, 4, BLACK);
+            }
+        }
+    }
+    if a == b {
+        return vec![answer];
+    }
+    let step_y = (H * 61 / 100) as i32;
+    let step = step_row(surf, font, &format!("{double} + {double} = "), 2 * double, faded, step_y);
+    print_centered(surf, font, "AND 1 MORE", 40.0, (W / 2) as i32, step_y + (W * 14 / 100) as i32 * 3 / 8 + 50, BLACK);
+    step_then_answer(step, answer)
+}
+
+/// Adding or taking 9: `a ± 9 = [ ]`, the step `a ± 10` printed (or a box),
+/// and a number line with a ten-jump from `a` and one step back. The landing
+/// number, the answer, is never labeled; nor is `a ± 10` once it is a box.
+fn draw_nine(surf: &mut Surface, font: &FontRef, a: u32, op: Op, faded: bool) -> Vec<BBox> {
+    let cy = (H * 25 / 100) as i32;
+    let g = op.glyph();
+    let (answer, _) = row_with_box(surf, font, &[a.to_string(), g.to_string(), "9".to_string(), "=".to_string()], cy);
+    let ten = if op == Op::Add { a + 10 } else { a - 10 };
+    let step = step_row(surf, font, &format!("{a} {g} 10 = "), ten, faded, (H * 44 / 100) as i32);
+
+    // Twelve unit steps, from one before the start to one past the jump.
+    let (x0, x1) = (MARGIN as i32, (W - MARGIN) as i32);
+    let unit = (x1 - x0) / 12;
+    let line_y = (H * 62 / 100) as i32;
+    line(surf, x0, line_y, x1, line_y, 3, BLACK);
+    let (lo, dir) = if op == Op::Add { (a - 1, 1i32) } else { (a - 11, -1) };
+    let x_of = |n: u32| x0 + (n - lo) as i32 * unit;
+    for k in 0..=12 {
+        let x = x0 + k * unit;
+        line(surf, x, line_y - 12, x, line_y + 12, 2, BLACK);
+    }
+    // The labels sit above the line, outside the ten-jump, so the step back
+    // below the line never runs through them.
+    let label = |surf: &mut Surface, n: u32, out: i32| {
+        print_tight_centered(surf, font, &n.to_string(), 34.0, x_of(n) + out * unit / 2, line_y - 36, BLACK);
+    };
+    label(surf, a, -dir);
+    if !faded {
+        label(surf, ten, dir);
+    }
+    let (start, jump) = (x_of(a), x_of(ten));
+    arc(surf, start, jump, line_y - 6, (H * 9 / 100) as i32);
+    print_tight_centered(surf, font, if dir > 0 { "+10" } else { "-10" }, 40.0, (start + jump) / 2, line_y - (H * 11 / 100) as i32, BLACK);
+    let back = jump - dir * unit;
+    arc(surf, jump, back, line_y + 6, -((H * 4 / 100) as i32));
+    print_tight_centered(surf, font, if dir > 0 { "-1" } else { "+1" }, 40.0, (jump + back) / 2, line_y + (H * 8 / 100) as i32, BLACK);
+    step_then_answer(step, answer)
 }
 
 /// The comparison bar model: the long bar over the short one on a shared
@@ -1583,7 +1715,7 @@ mod tests {
         let mut rng = Rng::new(42);
         for level in 1..=4 {
             for rot in 0..8 {
-                let set = generate_set(level, Topic::Mix, rot, &mut rng);
+                let set = generate_set(level, Topic::Mix, rot, &mut rng, &[]);
                 let map = draw(&mut surf, &font, &set, &Header::plain(level, 2, 45));
                 // A tick-box page has no DONE; every other page has all four.
                 assert_eq!(map.done.is_empty(), !map.choices.is_empty(), "{:?}", set.items);
@@ -1592,7 +1724,7 @@ mod tests {
                     assert!(b.x0 >= 0 && b.y0 >= 0 && b.x1 < W as i32 && b.y1 < H as i32);
                 }
                 // One blank per question, the last one graded.
-                assert_eq!(map.blanks.len(), set.items.len());
+                assert_eq!(map.blanks.len(), set.items.iter().map(|p| p.blank_count()).sum::<usize>());
                 let last = map.blanks.last().unwrap();
                 assert_eq!((last.x0, last.y0, last.x1, last.y1),
                     (map.answer.x0, map.answer.y0, map.answer.x1, map.answer.y1));
@@ -1622,7 +1754,7 @@ mod tests {
         let mut saw_multi = false;
         for level in 1..=4 {
             for rot in 0..8 {
-                let set = generate_set(level, Topic::Mix, rot, &mut rng);
+                let set = generate_set(level, Topic::Mix, rot, &mut rng, &[]);
                 assert!((1..=4).contains(&set.items.len()));
                 // A page is one activity, like a worksheet's row of sums.
                 let d = std::mem::discriminant(&set.items[0].kind);
@@ -1789,7 +1921,7 @@ mod tests {
     fn the_score_shows_in_the_header_once_it_exists() {
         let font = ui_font();
         let mut rng = Rng::new(17);
-        let set = generate_set(2, Topic::Math, 0, &mut rng);
+        let set = generate_set(2, Topic::Math, 0, &mut rng, &[]);
         let mut strip = BBox::empty();
         strip.add((W / 3) as i32, 20, 0);
         strip.add((W * 2 / 3) as i32, 90, 0);
@@ -1829,9 +1961,9 @@ mod tests {
         for act in crate::learn::problems::math_skills() {
             for level in 1..=crate::learn::problems::MAX_LEVEL {
                 for rot in 0..6 {
-                    let set = generate_set(level, Topic::Skill(act), rot, &mut rng);
+                    let set = generate_set(level, Topic::Skill(act), rot, &mut rng, &[]);
                     let map = draw(&mut surf, &font, &set, &Header::plain(level, 0, 0));
-                    assert_eq!(map.blanks.len(), set.items.len());
+                    assert_eq!(map.blanks.len(), set.items.iter().map(|p| p.blank_count()).sum::<usize>());
                     for (i, b) in map.blanks.iter().enumerate() {
                         let kind = &set.items[i].kind;
                         assert!(b.x0 >= 0 && b.y0 >= 0 && b.x1 < W as i32, "{kind:?} blank off-page");
@@ -1969,5 +2101,58 @@ mod tests {
         let short = midline_rise("A big rat.");
         let long = midline_rise("Look at Tom and his dog.");
         assert!(long < short, "the long line's midline ({long}) must sit lower than the short line's ({short})");
+    }
+
+    #[test]
+    fn a_faded_strategy_step_is_its_own_box_clear_of_the_answers_crop() {
+        use crate::learn::problems::{Kind, Op, Problem};
+        let font = ui_font();
+        let kinds = |faded| {
+            vec![
+                Kind::TakeFromTen { a: 13, b: 8, faded },
+                Kind::TakeFromTen { a: 18, b: 9, faded },
+                Kind::Doubles { a: 7, b: 6, faded },
+                Kind::Doubles { a: 9, b: 10, faded },
+                Kind::Nine { a: 34, op: Op::Add, faded },
+                Kind::Nine { a: 89, op: Op::Add, faded },
+                Kind::Nine { a: 19, op: Op::Sub, faded },
+            ]
+        };
+        for faded in [false, true] {
+            for kind in kinds(faded) {
+                let (_buf, mut surf) = page();
+                let p = Problem { kind: kind.clone(), prompt: "TEST" };
+                let map = draw(&mut surf, &font, &solo(p.clone()), &Header::plain(4, 0, 0));
+                assert_eq!(map.blanks.len(), p.blank_count(), "{kind:?}");
+                let last = map.blanks.last().unwrap();
+                assert_eq!((map.answer.x0, map.answer.y0, map.answer.x1, map.answer.y1), (last.x0, last.y0, last.x1, last.y1),
+                    "the answer is the last blank");
+                for b in &map.blanks {
+                    assert!(b.x0 >= 0 && b.x1 < W as i32 && b.y0 > (H * 18 / 100) as i32 && b.y1 < feedback_y(), "{kind:?}");
+                }
+                if !faded {
+                    continue;
+                }
+                let (step, answer) = (map.blanks[0], map.answer);
+                assert!(step.y0 - answer.y1 >= 120, "{kind:?}: the step must sit a row below the answer");
+                // A child's digit filling the step box, edge to edge.
+                let mut ink = crate::ink::Ink::new();
+                for x in (step.x0..=step.x1).step_by(8) {
+                    ink.pen_point(&mut surf, x, (step.y0 + step.y1) / 2, 4);
+                }
+                ink.pen_up();
+                for y in (step.y0..=step.y1).step_by(8) {
+                    ink.pen_point(&mut surf, (step.x0 + step.x1) / 2, y, 4);
+                }
+                ink.pen_up();
+                let crop = ink.crop_for(&answer, 30);
+                assert_eq!((crop.x0, crop.y0, crop.x1, crop.y1), (answer.x0, answer.y0, answer.x1, answer.y1),
+                    "{kind:?}: step ink leaked into the answer's crop");
+            }
+        }
+        // A plain double has no step at all.
+        let (_buf, mut surf) = page();
+        let p = Problem { kind: Kind::Doubles { a: 4, b: 4, faded: false }, prompt: "TEST" };
+        assert_eq!(draw(&mut surf, &font, &solo(p), &Header::plain(2, 0, 0)).blanks.len(), 1);
     }
 }

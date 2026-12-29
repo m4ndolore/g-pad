@@ -243,7 +243,7 @@ impl Session {
         let page = if policy == PlayPolicy::Always {
             Page::Play(games::Game::nth(0))
         } else {
-            Page::Practice(problems::generate_set(ladder.level, problems::Topic::Mix, 0, &mut rng))
+            Page::Practice(problems::generate_set(ladder.level, problems::Topic::Mix, 0, &mut rng, &roster.earned()))
         };
         let game_rot = usize::from(policy == PlayPolicy::Always);
         let focus = Focus::Practice(problems::Topic::Mix);
@@ -423,7 +423,7 @@ impl Session {
             self.game_rot += 1;
         } else {
             self.rot += 1;
-            self.page = Page::Practice(problems::generate_set(self.ladder.level, topic, self.rot, &mut self.rng));
+            self.page = Page::Practice(problems::generate_set(self.ladder.level, topic, self.rot, &mut self.rng, &self.roster.earned()));
         }
     }
 
@@ -512,7 +512,7 @@ impl Session {
             Focus::Race => self.page = self.new_race(),
             Focus::Practice(topic) => {
                 self.rot += 1;
-                self.page = Page::Practice(problems::generate_set(self.ladder.level, topic, self.rot, &mut self.rng));
+                self.page = Page::Practice(problems::generate_set(self.ladder.level, topic, self.rot, &mut self.rng, &self.roster.earned()));
             }
         }
         true
@@ -529,6 +529,11 @@ impl Session {
         if let Some(correct) = v.counts_as_correct() {
             self.celebration = None;
             if correct {
+                // A right answer with the strategy's step printed counts
+                // toward this child earning the step as a blank.
+                if let Some(key) = self.as_practice().filter(|p| !p.is_faded()).and_then(|p| p.strategy()) {
+                    self.roster.printed_right(key);
+                }
                 self.last_award = 10 * self.ladder.level as u32 + 5 * self.ladder.streak().min(4);
                 self.score += self.last_award;
                 self.earned += 1;
@@ -1115,5 +1120,35 @@ mod tests {
         assert_eq!(h[0].0, "(the story begins)");
         assert_eq!(h[1].0, "I choose: NAP");
         assert!(s.choose(9).is_none());
+    }
+
+    #[test]
+    fn three_printed_rights_fade_a_strategy_for_that_child_only() {
+        let mut s = Session::start_at(4, 5);
+        s.open_menu();
+        assert!(s.choose_menu(pick(Pick::Skills)));
+        for m in skill_marks(problems::Activity::TakeFromTen) {
+            assert!(s.choose_menu(m));
+        }
+        let faded = |s: &Session| s.as_practice().unwrap().is_faded();
+        for _ in 0..problems::FADE_AFTER {
+            assert!(!faded(&s), "printed until earned");
+            s.record(Verdict::Yes);
+            s.next();
+        }
+        assert!(faded(&s), "three printed rights earn the step as a blank");
+        // A faded right answer does not count again, and a wrong one never counts.
+        s.record(Verdict::Yes);
+        s.record(Verdict::No);
+        assert_eq!(s.roster().earned(), vec!["take_ten"]);
+        // OWL starts printed.
+        s.open_menu();
+        assert!(s.choose_menu(player_box(1)));
+        s.open_menu();
+        assert!(s.choose_menu(pick(Pick::Skills)));
+        for m in skill_marks(problems::Activity::TakeFromTen) {
+            assert!(s.choose_menu(m));
+        }
+        assert!(!faded(&s));
     }
 }
