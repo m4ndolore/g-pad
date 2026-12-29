@@ -38,9 +38,9 @@ Singapore Math's concrete → pictorial → abstract ladder, six levels:
 | 1 | count the ten-frame dots (≤5), number bonds to 5, compare to 5 (<, =, >), trace digits 0–9, trace single letters |
 | 2 | bonds to 10, bond chains to 10, make-ten, adding 8 or 9 by making ten, doubles to 5 + 5, + and − within 10, compare to 10, number-line hops, bar models to 10, trace 10–20, trace CVC words |
 | 3 | bonds to 20, bond chains to 20, adding 6–9 by making ten, taking away from the ten, near doubles, + and − within 20, column sums (two digits and one, no regrouping), number lines to 20, bar models and comparison bars to 20, skip counting by 2, 5, 10, place value (teens), trace two-digit numbers, sight words |
-| 4 | taking away from the ten, near doubles, adding or taking 9, multiplication as dot arrays and equal groups, times facts for 2, 5, 10, division facts and sharing, column sums of two two-digit numbers (no regrouping), bond chains, place value to 99, hundred-chart windows, bar models, comparison bars, skip counting by 2, 3, 4, 5, 10, longer words |
-| 5 | adding or taking 9, times by parts for 3, 4, 6, column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
-| 6 | times by parts for 6 to 9, times facts, missing factors, division and equal groups to 9 x 10, column sums with regrouping, bond chains, bar models, comparison bars, story sums; two-step bar models come later (`docs/plans/2026-12-22-learn-strategies-design.md`) |
+| 4 | taking away from the ten, near doubles, adding or taking 9, naming a fraction (1/2, 1/3, 1/4), multiplication as dot arrays and equal groups, times facts for 2, 5, 10, division facts and sharing, column sums of two two-digit numbers (no regrouping), bond chains, place value to 99, hundred-chart windows, bar models, comparison bars, skip counting by 2, 3, 4, 5, 10, longer words |
+| 5 | adding or taking 9, times by parts for 3, 4, 6, times as many (one step), a unit fraction of a number, column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
+| 6 | times by parts for 6 to 9, times as many (two steps), fractions like 2/3 of a number, times facts, missing factors, division and equal groups to 9 x 10, column sums with regrouping, bond chains, bar models, comparison bars, story sums |
 
 The full Singapore Math toolbox is on the page: part-whole **bar models**
 (one bar split proportionally, the whole bracketed beneath, one number
@@ -74,6 +74,17 @@ step under the question, and the child writes the answer:
   and the 9s as ten rows with the last crossed out (`80 - 8`). Level 5
   deals the 3s, 4s, and 6s; level 6 the 6s to the 9s. Each table fades on
   its own, and faded, both part products are boxes.
+
+**Times as many** draws Singapore's unit bars under a sentence built from
+fixed lists of names and things ("BEN HAS 12 STAMPS, 3 TIMES AS MANY AS
+ANA. HOW MANY DOES ANA HAVE?"): one unit over three, the known number
+labeled. Level 5 asks one step (the big bar, or one unit); level 6 asks two
+(both together, or how many more), with one unit's value printed over the
+small bar until it fades. **Fractions**: NAME THE FRACTION shades one of 2,
+3, or 4 equal parts of a bar or circle and the child ticks 1/2, 1/3, or 1/4
+(no handwritten fractions); PART OF A NUMBER asks `1/3 of 12 = ☐` over a
+bar of 12 cut into three, one part shaded, and level 6 deals fractions like
+`2/3` and `3/4`, always in lowest terms.
 
 Each strategy's step **fades**: after a child gets three of that strategy
 right with the step printed, the step becomes a box of its own for that
@@ -218,9 +229,10 @@ turns to the second page, and BACK returns to the first:
 | 1 | Counting & numbers | Count Dots, Bigger or Smaller, Tens & Ones, Hundred Chart, Skip Counting |
 | 1 | Adding & taking away | Number Bonds, Bond Chains, Make Ten, Add by Making Ten, Number Sentences, Number Line, Big Sums, Big Take-Aways, Quick Sums |
 | 1 | Smart strategies | Take from Ten, Doubles, Add or Take 9 |
-| 2 | Stories & bar models | Story Sums, Bar Models, How Many More |
+| 2 | Stories & bar models | Story Sums, Bar Models, How Many More, Times as Many |
 | 2 | Times & sharing | Times Tables, Equal Groups, Times Facts, Times by Parts, Sharing, Missing Number, Divide |
 | 2 | Shapes | Name the Shape, Find the Shape, Sides & Corners, Count Shapes, Shape Patterns, Draw Shapes |
+| 2 | Fractions | Name the Fraction, Part of a Number |
 
 **Shapes** are drawn by the pad as outlines: circle, triangle, square, and
 rectangle from level 1, pentagon and hexagon from level 3. SIDES & CORNERS
@@ -234,8 +246,9 @@ leniently: wobbly lines and rounded corners are fine.
 
 ## Tick-box questions
 
-NAME THE SHAPE (one big shape, three names) and FIND THE SHAPE (three shapes
-in boxes, MARK THE CIRCLE) are answered with a tick, and marked on the
+NAME THE SHAPE (one big shape, three names), FIND THE SHAPE (three shapes
+in boxes, MARK THE CIRCLE), and NAME THE FRACTION (a shaded bar or circle,
+three fractions) are answered with a tick, and marked on the
 tablet: `Problem::choice_answer` knows the right box, and nothing on the page
 is ever sent to the tutor. These pages have no DONE box; NEW and MENU work
 as everywhere.

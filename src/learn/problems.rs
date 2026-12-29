@@ -98,15 +98,44 @@ pub enum Kind {
     /// arrays the child knows (`split_of(rows)`), each labeled with its fact.
     /// Once `faded`, the two part products are blanks.
     SplitArray { rows: u32, cols: u32, faded: bool },
+    /// Singapore's unit bars for "times as many": a bar of one unit over a
+    /// bar of `units` units, `value` in each. `ask` says what the child finds;
+    /// the two-step asks print one unit's value (a blank once `faded`).
+    UnitBars { units: u32, value: u32, ask: UnitAsk, names: [&'static str; 2], thing: &'static str, faded: bool },
+    /// A bar or circle in `parts` equal parts, one shaded; the child ticks
+    /// its name among `options` (each a denominator: 2 is 1/2).
+    NameFraction { parts: u32, circle: bool, options: [u32; 3] },
+    /// `num/den of whole`, drawn as a bar of `whole` cut into `den` equal
+    /// parts with `num` shaded. The child writes the number.
+    FractionOf { num: u32, den: u32, whole: u32 },
 }
+
+/// What a TIMES AS MANY question asks for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum UnitAsk {
+    /// One step: the big bar, given one unit.
+    Whole,
+    /// One step: one unit, given the big bar.
+    Unit,
+    /// Two steps: both bars together, given the big bar.
+    Total,
+    /// Two steps: how many more in the big bar, given the big bar.
+    More,
+}
+
+/// The children and things a TIMES AS MANY sentence is built from. Fixed
+/// lists, like Ray's stories: nothing here is written by the oracle.
+const UNIT_NAMES: &[&str] = &["ANA", "BEN", "MIA", "SAM", "LILY", "TOM", "ZOE", "MAX"];
+const UNIT_THINGS: &[&str] = &["STICKERS", "MARBLES", "SHELLS", "BEADS", "STAMPS", "CARDS"];
 
 /// Printed strategy steps a child must get right before one becomes a
 /// blank of their own to fill.
 pub const FADE_AFTER: u32 = 3;
 
 /// Every strategy whose step can fade, by the key `Problem::strategy` gives.
-pub const STRATEGIES: &[&str] =
-    &["take_ten", "near_double", "nine", "parts_3", "parts_4", "parts_6", "parts_7", "parts_8", "parts_9"];
+pub const STRATEGIES: &[&str] = &[
+    "take_ten", "near_double", "nine", "parts_3", "parts_4", "parts_6", "parts_7", "parts_8", "parts_9", "unit_bars",
+];
 
 /// The flat shapes Learn draws and asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -617,6 +646,15 @@ impl Problem {
             Kind::Doubles { a, b, .. } => (a + b).to_string(),
             Kind::Nine { a, op, .. } => apply(*a, *op, 9).to_string(),
             Kind::SplitArray { rows, cols, .. } => (rows * cols).to_string(),
+            Kind::UnitBars { units, value, ask, .. } => match ask {
+                UnitAsk::Whole => units * value,
+                UnitAsk::Unit => *value,
+                UnitAsk::Total => (units + 1) * value,
+                UnitAsk::More => (units - 1) * value,
+            }
+            .to_string(),
+            Kind::NameFraction { parts, .. } => format!("1/{parts}"),
+            Kind::FractionOf { num, den, whole } => (whole / den * num).to_string(),
         }
     }
 
@@ -635,6 +673,7 @@ impl Problem {
                 8 => "parts_8",
                 _ => "parts_9",
             }),
+            Kind::UnitBars { ask: UnitAsk::Total | UnitAsk::More, .. } => Some("unit_bars"),
             _ => None,
         }
     }
@@ -647,6 +686,7 @@ impl Problem {
                 | Kind::Doubles { faded: true, .. }
                 | Kind::Nine { faded: true, .. }
                 | Kind::SplitArray { faded: true, .. }
+                | Kind::UnitBars { faded: true, .. }
         )
     }
 
@@ -676,6 +716,7 @@ impl Problem {
             Kind::NameShape { shape, options } => options.iter().position(|o| o == shape),
             Kind::FindShape { target, options } => options.iter().position(|o| o == target),
             Kind::QuickSum { a, op, b, options } => options.iter().position(|&o| o == apply(*a, *op, *b)),
+            Kind::NameFraction { parts, options, .. } => options.iter().position(|o| o == parts),
             _ => None,
         }
     }
@@ -687,6 +728,7 @@ impl Problem {
             Kind::NameShape { .. } => "Count its sides together, then look again.",
             Kind::FindShape { .. } => "Count the sides on each one.",
             Kind::QuickSum { .. } => "Work it out on your fingers or with dots.",
+            Kind::NameFraction { .. } => "Count the equal parts together, then look again.",
             _ => "Look at each box again.",
         }
     }
@@ -816,7 +858,7 @@ impl Problem {
                     lower = expected.to_lowercase()
                 )
             }
-            Kind::NameShape { .. } | Kind::FindShape { .. } | Kind::QuickSum { .. } => format!(
+            Kind::NameShape { .. } | Kind::FindShape { .. } | Kind::QuickSum { .. } | Kind::NameFraction { .. } => format!(
                 "a tick-box question marked on the tablet (correct answer {expected})"
             ),
             Kind::DrawShape { shape } => format!(
@@ -888,6 +930,28 @@ impl Problem {
                     }
                 )
             }
+            Kind::UnitBars { units, value, ask, names, thing, faded } => {
+                let step = match ask {
+                    UnitAsk::Total | UnitAsk::More => format!(
+                        ", with one unit's value {}",
+                        if *faded { "left for the child to fill" } else { "printed" }
+                    ),
+                    _ => String::new(),
+                };
+                format!(
+                    "the word problem \"{text}\" drawn as unit bars: {small}'s bar of one unit and {big}'s bar of \
+                     {units} equal units{step}; the child wrote the answer in the box under the bars (correct answer \
+                     {expected}). If a hint is needed: Find one unit first",
+                    text = unit_sentence(*units, *value, *ask, *names, thing),
+                    small = names[0],
+                    big = names[1],
+                )
+            }
+            Kind::FractionOf { num, den, whole } => format!(
+                "{num}/{den} of {whole} = ___, drawn as a bar of {whole} cut into {den} equal parts with {num} \
+                 shaded; the child wrote the number in the box (correct answer {expected}). If a hint is needed: \
+                 Share it into equal parts first"
+            ),
         }
     }
 }
@@ -1080,26 +1144,28 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
         (Topic::Math, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, BondChain, NumberLine, Bar, BridgeTen,
             Doubles, ColumnSub, MakeTen, PlaceValue, CompareBars, SkipCount, Story],
         (Topic::Math, 4) => &[Array, Groups, TimesFacts, TakeFromTen, ColumnAdd, Equation, AddNine, BondChain, Share,
-            ColumnSub, Doubles, PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount, Story],
-        (Topic::Math, 5) => &[ColumnAdd, TimesParts, TimesFacts, MissingFactor, AddNine, ColumnSub, Groups,
-            DivideFacts, BondChain, Bar, CompareBars, HundredWindow, SkipCount, Story],
+            NameFraction, ColumnSub, Doubles, PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount,
+            Story],
+        (Topic::Math, 5) => &[ColumnAdd, TimesParts, TimesFacts, TimesAsMany, MissingFactor, AddNine, ColumnSub,
+            FractionOf, Groups, DivideFacts, BondChain, Bar, CompareBars, HundredWindow, SkipCount, Story],
         // Level 6 (the clamp ends here): the 6 to 9 tables, by parts first.
-        (Topic::Math, _) => &[TimesParts, ColumnAdd, TimesFacts, MissingFactor, TimesParts, ColumnSub, DivideFacts,
-            Groups, BondChain, Bar, CompareBars, HundredWindow, Story],
+        (Topic::Math, _) => &[TimesParts, ColumnAdd, TimesAsMany, TimesFacts, MissingFactor, FractionOf, TimesParts,
+            ColumnSub, DivideFacts, TimesAsMany, Groups, BondChain, Bar, CompareBars, HundredWindow, Story],
         (Topic::Mix, 1) => &[Count, Bond, WriteNumbers, FindShape, Trace, Compare, DrawShape, CountShapes],
         (Topic::Mix, 2) => &[Bond, MakeTen, WriteNumbers, Equation, CountShapes, Trace, Doubles, BondChain,
             NameShape, Compare, NumberLine, ShapePattern, Bar, BridgeTen],
         (Topic::Mix, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, ShapeSides, Trace, BondChain, WriteNumbers,
             NumberLine, Doubles, Bar, BridgeTen, ColumnSub, ShapePattern, PlaceValue, CompareBars, SkipCount, Story],
         (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, TakeFromTen, Groups, TimesFacts, BondChain, AddNine,
-            ShapeSides, ColumnSub, Doubles, PlaceValue, Share, HundredWindow, DivideFacts, CountShapes, Bar,
-            CompareBars, SkipCount, Story, Copy],
-        (Topic::Mix, 5) => &[ColumnAdd, TimesParts, TimesFacts, Copy, AddNine, ColumnSub, MissingFactor,
-            ShapeSides, Groups, DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount,
-            Story],
+            ShapeSides, NameFraction, ColumnSub, Doubles, PlaceValue, Share, HundredWindow, DivideFacts, CountShapes,
+            Bar, CompareBars, SkipCount, Story, Copy],
+        (Topic::Mix, 5) => &[ColumnAdd, TimesParts, TimesFacts, Copy, TimesAsMany, AddNine, ColumnSub,
+            MissingFactor, ShapeSides, FractionOf, Groups, DivideFacts, BondChain, Bar, CountShapes, CompareBars,
+            HundredWindow, SkipCount, Story],
         // Level 6, as for Math above.
-        (Topic::Mix, _) => &[TimesParts, ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, TimesParts,
-            ShapeSides, DivideFacts, Groups, BondChain, Bar, CountShapes, CompareBars, HundredWindow, Story],
+        (Topic::Mix, _) => &[TimesParts, ColumnAdd, TimesAsMany, TimesFacts, Copy, ColumnSub, FractionOf,
+            MissingFactor, TimesParts, ShapeSides, DivideFacts, TimesAsMany, Groups, BondChain, Bar, CountShapes,
+            CompareBars, HundredWindow, Story],
     }
 }
 
@@ -1141,6 +1207,9 @@ pub enum Activity {
     Doubles,
     AddNine,
     TimesParts,
+    TimesAsMany,
+    NameFraction,
+    FractionOf,
 }
 
 /// The skills picker's pages, each a list of strands of the curriculum, in
@@ -1169,7 +1238,7 @@ pub const SKILL_PAGES: &[&[(&str, &[Activity])]] = &[
         ("SMART STRATEGIES", &[Activity::TakeFromTen, Activity::Doubles, Activity::AddNine]),
     ],
     &[
-        ("STORIES & BAR MODELS", &[Activity::Story, Activity::Bar, Activity::CompareBars]),
+        ("STORIES & BAR MODELS", &[Activity::Story, Activity::Bar, Activity::CompareBars, Activity::TimesAsMany]),
         (
             "TIMES & SHARING",
             &[
@@ -1193,6 +1262,7 @@ pub const SKILL_PAGES: &[&[(&str, &[Activity])]] = &[
                 Activity::DrawShape,
             ],
         ),
+        ("FRACTIONS", &[Activity::NameFraction, Activity::FractionOf]),
     ],
 ];
 
@@ -1254,6 +1324,9 @@ impl Activity {
             Doubles => &[Doubles],
             AddNine => &[AddNine],
             TimesParts => &[TimesParts],
+            TimesAsMany => &[TimesAsMany],
+            NameFraction => &[NameFraction],
+            FractionOf => &[FractionOf],
         }
     }
 
@@ -1298,6 +1371,9 @@ impl Activity {
             Doubles => "DOUBLES",
             AddNine => "ADD OR TAKE 9",
             TimesParts => "TIMES BY PARTS",
+            TimesAsMany => "TIMES AS MANY",
+            NameFraction => "NAME THE FRACTION",
+            FractionOf => "PART OF A NUMBER",
         }
     }
 }
@@ -1381,6 +1457,9 @@ fn page_prompt(act: Activity, n: usize) -> &'static str {
         Doubles => "USE A DOUBLE",
         AddNine => "USE TEN, THEN ONE BACK",
         TimesParts => "BREAK IT INTO FACTS YOU KNOW",
+        TimesAsMany => "DRAW THE UNITS, THEN SOLVE",
+        NameFraction => "MARK THE FRACTION",
+        FractionOf => "SHARE IT INTO EQUAL PARTS",
     }
 }
 
@@ -1724,6 +1803,49 @@ fn deal(act: Activity, level: u8, rng: &mut Rng, earned: &[&str]) -> Problem {
             let faded = key.is_some_and(faded);
             Problem { kind: Kind::SplitArray { rows, cols, faded }, prompt: "BREAK IT INTO FACTS YOU KNOW" }
         }
+        Activity::TimesAsMany => {
+            // One step to level 5, two from level 6; the bars stay countable.
+            let units = rng.range(2, 5);
+            let value = rng.range(2, 10);
+            let ask = match (level >= 6, rng.range(0, 1)) {
+                (false, 0) => UnitAsk::Whole,
+                (false, _) => UnitAsk::Unit,
+                (true, 0) => UnitAsk::Total,
+                (true, _) => UnitAsk::More,
+            };
+            let small = rng.range(0, UNIT_NAMES.len() as u32 - 1) as usize;
+            let big = (small + 1 + rng.range(0, UNIT_NAMES.len() as u32 - 2) as usize) % UNIT_NAMES.len();
+            let thing = UNIT_THINGS[rng.range(0, UNIT_THINGS.len() as u32 - 1) as usize];
+            let two_step = matches!(ask, UnitAsk::Total | UnitAsk::More);
+            let faded = two_step && faded("unit_bars");
+            Problem {
+                kind: Kind::UnitBars { units, value, ask, names: [UNIT_NAMES[small], UNIT_NAMES[big]], thing, faded },
+                prompt: "DRAW THE UNITS, THEN SOLVE",
+            }
+        }
+        Activity::NameFraction => {
+            let parts = rng.range(2, 4);
+            let mut options = [2, 3, 4];
+            for i in (1..3).rev() {
+                options.swap(i, rng.range(0, i as u32) as usize);
+            }
+            Problem {
+                kind: Kind::NameFraction { parts, circle: rng.range(0, 1) == 0, options },
+                prompt: "WHAT PART IS SHADED?",
+            }
+        }
+        Activity::FractionOf => {
+            // Unit fractions to level 5; from level 6, more than one part.
+            let den = if level >= 6 { rng.range(3, 5) } else { rng.range(2, 4) };
+            // In lowest terms: 2/4 waits for equivalent fractions.
+            let num = match (level >= 6, den) {
+                (false, _) => 1,
+                (true, 4) => 3,
+                (true, _) => rng.range(2, den - 1),
+            };
+            let whole = den * rng.range(2, 6);
+            Problem { kind: Kind::FractionOf { num, den, whole }, prompt: "SHARE IT INTO EQUAL PARTS" }
+        }
         Activity::DrawShape => {
             use Shape::*;
             let pool: &[Shape] = if level <= 2 { &[Circle, Triangle, Square, Rectangle] } else { &[Triangle, Square, Rectangle, Pentagon, Hexagon] };
@@ -1755,6 +1877,19 @@ pub fn split_of(table: u32) -> (u32, u32, bool) {
         7 => (5, 2, false),
         8 => (4, 4, false),
         _ => (10, 1, true),
+    }
+}
+
+/// The TIMES AS MANY question as one sentence, for the page and the tutor.
+/// `names[0]` has one unit, `names[1]` has `units` of them.
+pub fn unit_sentence(units: u32, value: u32, ask: UnitAsk, names: [&str; 2], thing: &str) -> String {
+    let [small, big] = names;
+    let whole = units * value;
+    match ask {
+        UnitAsk::Whole => format!("{small} HAS {value} {thing}. {big} HAS {units} TIMES AS MANY. HOW MANY DOES {big} HAVE?"),
+        UnitAsk::Unit => format!("{big} HAS {whole} {thing}, {units} TIMES AS MANY AS {small}. HOW MANY DOES {small} HAVE?"),
+        UnitAsk::Total => format!("{big} HAS {whole} {thing}, {units} TIMES AS MANY AS {small}. HOW MANY DO THEY HAVE IN ALL?"),
+        UnitAsk::More => format!("{big} HAS {whole} {thing}, {units} TIMES AS MANY AS {small}. HOW MANY MORE DOES {big} HAVE?"),
     }
 }
 
@@ -1947,6 +2082,9 @@ mod tests {
                             | (Kind::Doubles { .. }, Activity::Doubles)
                             | (Kind::Nine { .. }, Activity::AddNine)
                             | (Kind::SplitArray { .. }, Activity::TimesParts)
+                            | (Kind::UnitBars { .. }, Activity::TimesAsMany)
+                            | (Kind::NameFraction { .. }, Activity::NameFraction)
+                            | (Kind::FractionOf { .. }, Activity::FractionOf)
                     );
                     assert!(same, "skill {act:?} at level {level} dealt {:?}", p.kind);
                 }
@@ -1965,7 +2103,7 @@ mod tests {
         for (i, a) in skills.iter().enumerate() {
             assert!(!skills[..i].contains(a), "{a:?} sits in two skill groups");
         }
-        assert_eq!(skills.len(), 33, "every math activity has a box");
+        assert_eq!(skills.len(), 36, "every math activity has a box");
     }
 
     #[test]
@@ -2104,7 +2242,8 @@ mod tests {
                         | Kind::DrawShape { .. } | Kind::NameShape { .. } | Kind::FindShape { .. }
                         | Kind::QuickSum { .. } | Kind::Story { .. } | Kind::Copy { .. }
                         | Kind::TakeFromTen { .. } | Kind::Doubles { .. } | Kind::Nine { .. }
-                        | Kind::SplitArray { .. });
+                        | Kind::SplitArray { .. } | Kind::UnitBars { .. } | Kind::NameFraction { .. }
+                        | Kind::FractionOf { .. });
                     if solo_only {
                         assert_eq!(set.items.len(), 1, "{:?} needs the whole page", set.items[0].kind);
                     } else {
@@ -2634,6 +2773,75 @@ mod tests {
             let Kind::SplitArray { rows, faded, .. } = p.kind else { panic!() };
             assert_eq!(faded, rows == 7, "only the 7s were earned");
             assert_eq!(p.blank_count(), if faded { 3 } else { 1 });
+        }
+    }
+
+    #[test]
+    fn times_as_many_asks_one_step_then_two_and_fades_only_the_two_step() {
+        let mut asks = std::collections::BTreeSet::new();
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::TimesAsMany, 200) {
+                let Kind::UnitBars { units, value, ask, names, thing, faded } = kind else { panic!("{kind:?}") };
+                assert!((2..=5).contains(&units) && (2..=10).contains(&value));
+                assert_ne!(names[0], names[1], "two different children");
+                assert!(!faded);
+                let two = matches!(ask, UnitAsk::Total | UnitAsk::More);
+                assert_eq!(two, level >= 6, "level {level}: {ask:?}");
+                asks.insert(format!("{ask:?}"));
+                let p = Problem { kind, prompt: "" };
+                let want = match ask {
+                    UnitAsk::Whole => units * value,
+                    UnitAsk::Unit => value,
+                    UnitAsk::Total => units * value + value,
+                    UnitAsk::More => units * value - value,
+                };
+                assert_eq!(p.expected(), want.to_string());
+                assert_eq!(p.strategy().is_some(), two);
+                let text = unit_sentence(units, value, ask, names, thing);
+                let given = if ask == UnitAsk::Whole { value } else { units * value };
+                assert!(text.contains(&format!("{given} {thing}")) && text.ends_with('?'), "{text}");
+                assert!(p.brief().contains("Find one unit first"));
+            }
+        }
+        assert_eq!(asks.len(), 4, "every ask is dealt");
+        let mut rng = Rng::new(4);
+        for _ in 0..40 {
+            assert!(deal(Activity::TimesAsMany, 6, &mut rng, &["unit_bars"]).is_faded());
+            assert!(!deal(Activity::TimesAsMany, 5, &mut rng, &["unit_bars"]).is_faded(), "one step has no step to fade");
+        }
+    }
+
+    #[test]
+    fn name_the_fraction_ticks_its_own_denominator() {
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::NameFraction, 100) {
+                let Kind::NameFraction { parts, options, .. } = kind else { panic!("{kind:?}") };
+                let mut sorted = options;
+                sorted.sort();
+                assert_eq!(sorted, [2, 3, 4]);
+                let p = Problem { kind, prompt: "" };
+                assert_eq!(options[p.choice_answer().unwrap()], parts);
+                assert_eq!(p.expected(), format!("1/{parts}"));
+                assert!(p.choice_hint().contains("equal parts"));
+            }
+        }
+    }
+
+    #[test]
+    fn part_of_a_number_shares_evenly_and_goes_past_one_part_at_level_six() {
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::FractionOf, 200) {
+                let Kind::FractionOf { num, den, whole } = kind else { panic!("{kind:?}") };
+                assert_eq!(whole % den, 0, "{num}/{den} of {whole}");
+                assert!(whole / den >= 2 && whole <= 30);
+                if level >= 6 {
+                    assert!(num >= 2 && num < den, "level 6 deals {num}/{den}");
+                    assert!((2..=num).all(|d| num % d != 0 || den % d != 0), "{num}/{den} is not in lowest terms");
+                } else {
+                    assert!(num == 1 && (2..=4).contains(&den));
+                }
+                assert_eq!(Problem { kind, prompt: "" }.expected(), (whole / den * num).to_string());
+            }
         }
     }
 }
