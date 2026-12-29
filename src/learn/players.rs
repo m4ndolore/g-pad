@@ -28,11 +28,18 @@ pub struct Player {
     pub best_level: u8,
     /// Fastest finished race, in milliseconds.
     pub best_race_ms: Option<u64>,
+    /// Right answers per strategy with its step printed, by strategy key.
+    /// At `problems::FADE_AFTER` the step becomes a blank for this child.
+    pub printed: Vec<(String, u32)>,
 }
 
 impl Player {
     fn new(name: &str) -> Self {
-        Self { name: name.to_string(), level: 1, stars: 0, best_level: 1, best_race_ms: None }
+        Self { name: name.to_string(), level: 1, stars: 0, best_level: 1, best_race_ms: None, printed: Vec::new() }
+    }
+
+    fn printed_count(&self, key: &str) -> u32 {
+        self.printed.iter().find(|(k, _)| k == key).map_or(0, |&(_, n)| n)
     }
 
     pub fn trophies(&self) -> u32 {
@@ -87,12 +94,24 @@ impl Roster {
                 current_name = value.trim().to_string();
                 continue;
             }
+            // `NAME.fade.STRATEGY=n` keeps a strategy's printed rights.
+            let (key, strategy) = match key.split_once(".fade.") {
+                Some((name, strategy)) => (format!("{name}.fade"), Some(strategy)),
+                None => (key.to_string(), None),
+            };
             let Some((name, field)) = key.rsplit_once('.') else { continue };
             let Some(p) = players.iter_mut().find(|p| p.name == name) else {
                 others.push(line.to_string());
                 continue;
             };
             let value = value.trim();
+            if let Some(strategy) = strategy {
+                if let Ok(n) = value.parse() {
+                    p.printed.retain(|(k, _)| k != strategy);
+                    p.printed.push((strategy.to_string(), n));
+                }
+                continue;
+            }
             match field {
                 "level" => p.level = value.parse::<u8>().unwrap_or(1).clamp(1, super::problems::MAX_LEVEL),
                 "stars" => p.stars = value.parse().unwrap_or(0),
@@ -114,6 +133,9 @@ impl Roster {
             ));
             if let Some(ms) = p.best_race_ms {
                 out.push_str(&format!("{}.race_ms={ms}\n", p.name));
+            }
+            for (strategy, n) in &p.printed {
+                out.push_str(&format!("{}.fade.{strategy}={n}\n", p.name));
             }
         }
         for line in &self.others {
@@ -182,6 +204,26 @@ impl Roster {
         }
         self.save();
         badge
+    }
+
+    /// The current player got a strategy right with its step printed.
+    pub fn printed_right(&mut self, key: &str) {
+        let p = &mut self.players[self.current];
+        match p.printed.iter_mut().find(|(k, _)| k == key) {
+            Some((_, n)) => *n += 1,
+            None => p.printed.push((key.to_string(), 1)),
+        }
+        self.save();
+    }
+
+    /// The strategies whose step the current player has earned as a blank.
+    pub fn earned(&self) -> Vec<&'static str> {
+        let p = self.player();
+        super::problems::STRATEGIES
+            .iter()
+            .copied()
+            .filter(|key| p.printed_count(key) >= super::problems::FADE_AFTER)
+            .collect()
     }
 
     /// A finished race in `ms`. True when it beats this player's best.
@@ -268,6 +310,32 @@ mod tests {
         assert_eq!(r.player().best_race_ms, Some(50_000));
         assert!(!r.switch(9));
         assert_eq!((r.players[0].level, r.players[0].best_level), (3, 3), "FOX kept FOX's level");
+    }
+
+    #[test]
+    fn a_strategy_fades_for_one_child_after_three_printed_rights_and_survives_a_save() {
+        let mut r = Roster::in_memory();
+        for _ in 0..super::super::problems::FADE_AFTER - 1 {
+            r.printed_right("take_ten");
+        }
+        assert!(r.earned().is_empty(), "two printed rights are not enough");
+        r.printed_right("take_ten");
+        r.printed_right("nine");
+        assert_eq!(r.earned(), vec!["take_ten"]);
+        // OWL has earned nothing.
+        assert!(r.switch(1));
+        assert!(r.earned().is_empty());
+        r.printed_right("nine");
+        // Saved and read back, each child keeps their own counts.
+        let back = Roster::from_text(&names_from(None), &r.to_text());
+        assert_eq!(back.player().name, "OWL");
+        assert_eq!(back.players[0].printed_count("take_ten"), 3);
+        assert_eq!(back.players[0].printed_count("nine"), 1);
+        assert_eq!(back.players[1].printed_count("nine"), 1);
+        assert_eq!(back.earned(), Vec::<&str>::new());
+        // A file from before fade counts reads as all printed.
+        let old = Roster::from_text(&names_from(None), "current=FOX\nFOX.level=3\nFOX.stars=9\n");
+        assert!(old.earned().is_empty() && old.player().level == 3);
     }
 
     #[test]

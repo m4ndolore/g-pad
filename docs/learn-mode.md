@@ -36,11 +36,11 @@ Singapore Math's concrete → pictorial → abstract ladder, six levels:
 | Level | Activities |
 |---|---|
 | 1 | count the ten-frame dots (≤5), number bonds to 5, compare to 5 (<, =, >), trace digits 0–9, trace single letters |
-| 2 | bonds to 10, bond chains to 10, make-ten, adding 8 or 9 by making ten, + and − within 10, compare to 10, number-line hops, bar models to 10, trace 10–20, trace CVC words |
-| 3 | bonds to 20, bond chains to 20, adding 6–9 by making ten, + and − within 20, column sums (two digits and one, no regrouping), number lines to 20, bar models and comparison bars to 20, skip counting by 2, 5, 10, place value (teens), trace two-digit numbers, sight words |
-| 4 | multiplication as dot arrays and equal groups, times facts for 2, 5, 10, division facts and sharing, column sums of two two-digit numbers (no regrouping), bond chains, place value to 99, hundred-chart windows, bar models, comparison bars, skip counting by 2, 3, 4, 5, 10, longer words |
-| 5 | column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
-| 6 | level 5's activities for now; the fact strategies, break-apart times for 6 to 9, and two-step bar models join it (`docs/plans/2026-12-22-learn-strategies-design.md`) |
+| 2 | bonds to 10, bond chains to 10, make-ten, adding 8 or 9 by making ten, doubles to 5 + 5, + and − within 10, compare to 10, number-line hops, bar models to 10, trace 10–20, trace CVC words |
+| 3 | bonds to 20, bond chains to 20, adding 6–9 by making ten, taking away from the ten, near doubles, + and − within 20, column sums (two digits and one, no regrouping), number lines to 20, bar models and comparison bars to 20, skip counting by 2, 5, 10, place value (teens), trace two-digit numbers, sight words |
+| 4 | taking away from the ten, near doubles, adding or taking 9, multiplication as dot arrays and equal groups, times facts for 2, 5, 10, division facts and sharing, column sums of two two-digit numbers (no regrouping), bond chains, place value to 99, hundred-chart windows, bar models, comparison bars, skip counting by 2, 3, 4, 5, 10, longer words |
+| 5 | adding or taking 9, column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
+| 6 | level 5's activities for now; break-apart times for 6 to 9, and two-step bar models join it (`docs/plans/2026-12-22-learn-strategies-design.md`) |
 
 The full Singapore Math toolbox is on the page: part-whole **bar models**
 (one bar split proportionally, the whole bracketed beneath, one number
@@ -55,6 +55,25 @@ lines** with one arc per unit hop under the printed equation,
 **place-value charts** (ten-discs and one-dots in labeled columns),
 **hundred-chart windows** (the 3×3 neighborhood of a blank middle cell), and
 **comparison boxes** (write <, =, or >).
+
+Three **fact strategies** from Singapore Math and Greg Tang print their
+step under the question, and the child writes the answer:
+
+- **Take from ten** (`13 - 8 = ☐`): a bond splits 13 into 10 and 3, and
+  `10 - 8 = 2` is printed under the ten. The ones alone never pay, so the
+  take-away always crosses the ten.
+- **Doubles**: at level 2 a plain double (`3 + 3`) as two equal dot rows.
+  From level 3 a near double (`7 + 6`): the extra dot is ringed and the
+  double `6 + 6 = 12` printed, "and 1 more".
+- **Add or take 9** (`34 + 9 = ☐`): the step `34 + 10 = 44` and a number
+  line with a ten-jump and one step back.
+
+Each strategy's step **fades**: after a child gets three of that strategy
+right with the step printed, the step becomes a box of its own for that
+child to fill. The page then wants both boxes before DONE, but only the
+answer is graded; the step box sits a row below the answer, so its ink
+never reaches the answer's crop. Counts are per player, per strategy
+(`FADE_AFTER` in `problems.rs`). A plain double has no step and never fades.
 
 Difficulty adapts locally: three right in a row steps up, two wrong steps
 down, silently. Activities rotate rather than sample, so a math page is
@@ -126,8 +145,9 @@ level, best race, and a cup per trophy. Its MENU box goes back.
 Everything persists on the tablet in `$RIDDLE_DATA_DIR/learn-players`
 (`/home/root/g-pad-data` by default): plain `NAME.field=value` lines, keyed
 by name, written to a temporary file and renamed so a flat battery cannot
-lose a child's stars. `RIDDLE_LEARN_LEVEL` seeds only a player who has not
-played yet.
+lose a child's stars. `NAME.fade.STRATEGY=n` lines count the strategy
+steps each child has got right while printed. `RIDDLE_LEARN_LEVEL` seeds only
+a player who has not played yet.
 
 ## Scoring
 
@@ -188,6 +208,7 @@ turns to the second page, and BACK returns to the first:
 |---|---|---|
 | 1 | Counting & numbers | Count Dots, Bigger or Smaller, Tens & Ones, Hundred Chart, Skip Counting |
 | 1 | Adding & taking away | Number Bonds, Bond Chains, Make Ten, Add by Making Ten, Number Sentences, Number Line, Big Sums, Big Take-Aways, Quick Sums |
+| 1 | Smart strategies | Take from Ten, Doubles, Add or Take 9 |
 | 2 | Stories & bar models | Story Sums, Bar Models, How Many More |
 | 2 | Times & sharing | Times Tables, Equal Groups, Times Facts, Sharing, Missing Number, Divide |
 | 2 | Shapes | Name the Shape, Find the Shape, Sides & Corners, Count Shapes, Shape Patterns, Draw Shapes |
