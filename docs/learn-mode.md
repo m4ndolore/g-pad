@@ -39,8 +39,8 @@ Singapore Math's concrete → pictorial → abstract ladder, six levels:
 | 2 | bonds to 10, bond chains to 10, make-ten, adding 8 or 9 by making ten, doubles to 5 + 5, + and − within 10, compare to 10, number-line hops, bar models to 10, trace 10–20, trace CVC words |
 | 3 | bonds to 20, bond chains to 20, adding 6–9 by making ten, taking away from the ten, near doubles, + and − within 20, column sums (two digits and one, no regrouping), number lines to 20, bar models and comparison bars to 20, skip counting by 2, 5, 10, place value (teens), trace two-digit numbers, sight words |
 | 4 | taking away from the ten, near doubles, adding or taking 9, multiplication as dot arrays and equal groups, times facts for 2, 5, 10, division facts and sharing, column sums of two two-digit numbers (no regrouping), bond chains, place value to 99, hundred-chart windows, bar models, comparison bars, skip counting by 2, 3, 4, 5, 10, longer words |
-| 5 | adding or taking 9, column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
-| 6 | level 5's activities for now; break-apart times for 6 to 9, and two-step bar models join it (`docs/plans/2026-12-22-learn-strategies-design.md`) |
+| 5 | adding or taking 9, times by parts for 3, 4, 6, column sums with regrouping (a new ten, or a borrowed one), times facts for 2, 3, 4, 5, 10, missing factors (`4 x ☐ = 12`), division facts, equal groups, bond chains to 50, bar models |
+| 6 | times by parts for 6 to 9, times facts, missing factors, division and equal groups to 9 x 10, column sums with regrouping, bond chains, bar models, comparison bars, story sums; two-step bar models come later (`docs/plans/2026-12-22-learn-strategies-design.md`) |
 
 The full Singapore Math toolbox is on the page: part-whole **bar models**
 (one bar split proportionally, the whole bracketed beneath, one number
@@ -67,6 +67,13 @@ step under the question, and the child writes the answer:
   double `6 + 6 = 12` printed, "and 1 more".
 - **Add or take 9** (`34 + 9 = ☐`): the step `34 + 10 = 44` and a number
   line with a ten-jump and one step back.
+- **Times by parts** (`7 x 6 = ☐`): seven rows of six dots cut by a dashed
+  line into facts the child knows, each labeled (`5 x 6 = 30`, `2 x 6 =
+  12`), and the top row reads `7 x 6 = 30 + 12 = ☐`. The 3s break as 2 + 1
+  rows, the 4s as 2 + 2, the 6s as 5 + 1, the 7s as 5 + 2, the 8s as 4 + 4,
+  and the 9s as ten rows with the last crossed out (`80 - 8`). Level 5
+  deals the 3s, 4s, and 6s; level 6 the 6s to the 9s. Each table fades on
+  its own, and faded, both part products are boxes.
 
 Each strategy's step **fades**: after a child gets three of that strategy
 right with the step printed, the step becomes a box of its own for that
@@ -74,6 +81,8 @@ child to fill. The page then wants both boxes before DONE, but only the
 answer is graded; the step box sits a row below the answer, so its ink
 never reaches the answer's crop. Counts are per player, per strategy
 (`FADE_AFTER` in `problems.rs`). A plain double has no step and never fades.
+Times facts, missing factors, and division reach the 6 to 9 tables only at
+level 6, alongside the strategy that teaches them.
 
 Difficulty adapts locally: three right in a row steps up, two wrong steps
 down, silently. Activities rotate rather than sample, so a math page is
@@ -210,7 +219,7 @@ turns to the second page, and BACK returns to the first:
 | 1 | Adding & taking away | Number Bonds, Bond Chains, Make Ten, Add by Making Ten, Number Sentences, Number Line, Big Sums, Big Take-Aways, Quick Sums |
 | 1 | Smart strategies | Take from Ten, Doubles, Add or Take 9 |
 | 2 | Stories & bar models | Story Sums, Bar Models, How Many More |
-| 2 | Times & sharing | Times Tables, Equal Groups, Times Facts, Sharing, Missing Number, Divide |
+| 2 | Times & sharing | Times Tables, Equal Groups, Times Facts, Times by Parts, Sharing, Missing Number, Divide |
 | 2 | Shapes | Name the Shape, Find the Shape, Sides & Corners, Count Shapes, Shape Patterns, Draw Shapes |
 
 **Shapes** are drawn by the pad as outlines: circle, triangle, square, and

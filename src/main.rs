@@ -576,10 +576,12 @@ fn learn_sheets(dir: &str) -> i32 {
             ("doubles", Activity::Doubles, 2),
             ("near-doubles", Activity::Doubles, 3),
             ("nine", Activity::AddNine, 4),
+            ("parts-5", Activity::TimesParts, 5),
+            ("parts-6", Activity::TimesParts, 6),
         ] {
             for (form, earned) in [("printed", &[][..]), ("faded", STRATEGIES)] {
                 let mut rng = learn::problems::Rng::new(5 + level as u32);
-                for rot in 0..2 {
+                for rot in 0..3 {
                     let set = learn::problems::generate_set(level, Topic::Skill(act), rot, &mut rng, earned);
                     let header = learn::sheet::Header { player: "LEARN", level, streak: 0, score: 0 };
                     learn::sheet::draw(&mut surf, &ui_font, &set, &header);
