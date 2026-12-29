@@ -108,6 +108,11 @@ pub enum Kind {
     /// `num/den of whole`, drawn as a bar of `whole` cut into `den` equal
     /// parts with `num` shaded. The child writes the number.
     FractionOf { num: u32, den: u32, whole: u32 },
+    /// Dots laid out so grouping beats counting by ones: `full` rows of five
+    /// (paired into tens) and `extra` dots after them, each row ringed when
+    /// `ringed`. Set bits of `gaps` are empty spots in the full rows, cell
+    /// `row * 5 + col`. The child writes how many dots.
+    SmartCount { full: u32, extra: u32, ringed: bool, gaps: u64 },
 }
 
 /// What a TIMES AS MANY question asks for.
@@ -655,6 +660,7 @@ impl Problem {
             .to_string(),
             Kind::NameFraction { parts, .. } => format!("1/{parts}"),
             Kind::FractionOf { num, den, whole } => (whole / den * num).to_string(),
+            Kind::SmartCount { full, extra, gaps, .. } => (full * 5 + extra - gaps.count_ones()).to_string(),
         }
     }
 
@@ -947,6 +953,14 @@ impl Problem {
                     big = names[1],
                 )
             }
+            Kind::SmartCount { full, extra, ringed, gaps } => format!(
+                "{full} rows of five dots{tens}{rings}{extra_text}{gap_text}; the child wrote how many dots in the box \
+                 (correct answer {expected}). If a hint is needed: Look for fives and tens, or count the empty spots",
+                tens = if *gaps != 0 { " drawn as ten-frames" } else { ", paired into tens" },
+                rings = if *ringed { ", each row of five ringed" } else { "" },
+                extra_text = if *extra > 0 { format!(", then {extra} more dots") } else { String::new() },
+                gap_text = if *gaps != 0 { format!(", with {} empty spots", gaps.count_ones()) } else { String::new() },
+            ),
             Kind::FractionOf { num, den, whole } => format!(
                 "{num}/{den} of {whole} = ___, drawn as a bar of {whole} cut into {den} equal parts with {num} \
                  shaded; the child wrote the number in the box (correct answer {expected}). If a hint is needed: \
@@ -1139,11 +1153,12 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
         (Topic::Shapes, 2) => &[NameShape, DrawShape, CountShapes, FindShape, ShapeSides, ShapePattern],
         (Topic::Shapes, _) => &[ShapeSides, NameShape, CountShapes, ShapePattern, FindShape, DrawShape],
         (Topic::Math, 1) => &[Count, Bond, QuickSums, Compare],
-        (Topic::Math, 2) => &[Bond, MakeTen, Equation, BondChain, QuickSums, Doubles, Compare, NumberLine, Bar,
-            BridgeTen, Story],
-        (Topic::Math, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, BondChain, NumberLine, Bar, BridgeTen,
-            Doubles, ColumnSub, MakeTen, PlaceValue, CompareBars, SkipCount, Story],
-        (Topic::Math, 4) => &[Array, Groups, TimesFacts, TakeFromTen, ColumnAdd, Equation, AddNine, BondChain, Share,
+        (Topic::Math, 2) => &[Bond, MakeTen, Equation, CountSmart, BondChain, QuickSums, Doubles, Compare, NumberLine,
+            Bar, BridgeTen, Story],
+        (Topic::Math, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, BondChain, CountSmart, NumberLine, Bar,
+            BridgeTen, Doubles, ColumnSub, MakeTen, PlaceValue, CompareBars, SkipCount, Story],
+        (Topic::Math, 4) => &[Array, Groups, TimesFacts, TakeFromTen, ColumnAdd, CountSmart, Equation, AddNine,
+            BondChain, Share,
             NameFraction, ColumnSub, Doubles, PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount,
             Story],
         (Topic::Math, 5) => &[ColumnAdd, TimesParts, TimesFacts, TimesAsMany, MissingFactor, AddNine, ColumnSub,
@@ -1152,11 +1167,12 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
         (Topic::Math, _) => &[TimesParts, ColumnAdd, TimesAsMany, TimesFacts, MissingFactor, FractionOf, TimesParts,
             ColumnSub, DivideFacts, TimesAsMany, Groups, BondChain, Bar, CompareBars, HundredWindow, Story],
         (Topic::Mix, 1) => &[Count, Bond, WriteNumbers, FindShape, Trace, Compare, DrawShape, CountShapes],
-        (Topic::Mix, 2) => &[Bond, MakeTen, WriteNumbers, Equation, CountShapes, Trace, Doubles, BondChain,
-            NameShape, Compare, NumberLine, ShapePattern, Bar, BridgeTen],
-        (Topic::Mix, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, ShapeSides, Trace, BondChain, WriteNumbers,
-            NumberLine, Doubles, Bar, BridgeTen, ColumnSub, ShapePattern, PlaceValue, CompareBars, SkipCount, Story],
-        (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, TakeFromTen, Groups, TimesFacts, BondChain, AddNine,
+        (Topic::Mix, 2) => &[Bond, MakeTen, WriteNumbers, Equation, CountShapes, CountSmart, Trace, Doubles,
+            BondChain, NameShape, Compare, NumberLine, ShapePattern, Bar, BridgeTen],
+        (Topic::Mix, 3) => &[Bond, ColumnAdd, Equation, TakeFromTen, ShapeSides, Trace, BondChain, CountSmart,
+            WriteNumbers, NumberLine, Doubles, Bar, BridgeTen, ColumnSub, ShapePattern, PlaceValue, CompareBars,
+            SkipCount, Story],
+        (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, TakeFromTen, Groups, CountSmart, TimesFacts, BondChain, AddNine,
             ShapeSides, NameFraction, ColumnSub, Doubles, PlaceValue, Share, HundredWindow, DivideFacts, CountShapes,
             Bar, CompareBars, SkipCount, Story, Copy],
         (Topic::Mix, 5) => &[ColumnAdd, TimesParts, TimesFacts, Copy, TimesAsMany, AddNine, ColumnSub,
@@ -1210,6 +1226,7 @@ pub enum Activity {
     TimesAsMany,
     NameFraction,
     FractionOf,
+    CountSmart,
 }
 
 /// The skills picker's pages, each a list of strands of the curriculum, in
@@ -1235,7 +1252,7 @@ pub const SKILL_PAGES: &[&[(&str, &[Activity])]] = &[
                 Activity::QuickSums,
             ],
         ),
-        ("SMART STRATEGIES", &[Activity::TakeFromTen, Activity::Doubles, Activity::AddNine]),
+        ("SMART STRATEGIES", &[Activity::TakeFromTen, Activity::Doubles, Activity::AddNine, Activity::CountSmart]),
     ],
     &[
         ("STORIES & BAR MODELS", &[Activity::Story, Activity::Bar, Activity::CompareBars, Activity::TimesAsMany]),
@@ -1327,6 +1344,7 @@ impl Activity {
             TimesAsMany => &[TimesAsMany],
             NameFraction => &[NameFraction],
             FractionOf => &[FractionOf],
+            CountSmart => &[CountSmart],
         }
     }
 
@@ -1374,6 +1392,7 @@ impl Activity {
             TimesAsMany => "TIMES AS MANY",
             NameFraction => "NAME THE FRACTION",
             FractionOf => "PART OF A NUMBER",
+            CountSmart => "COUNT SMART",
         }
     }
 }
@@ -1460,6 +1479,7 @@ fn page_prompt(act: Activity, n: usize) -> &'static str {
         TimesAsMany => "DRAW THE UNITS, THEN SOLVE",
         NameFraction => "MARK THE FRACTION",
         FractionOf => "SHARE IT INTO EQUAL PARTS",
+        CountSmart => "COUNT IN FIVES AND TENS",
     }
 }
 
@@ -1846,6 +1866,23 @@ fn deal(act: Activity, level: u8, rng: &mut Rng, earned: &[&str]) -> Problem {
             let whole = den * rng.range(2, 6);
             Problem { kind: Kind::FractionOf { num, den, whole }, prompt: "SHARE IT INTO EQUAL PARTS" }
         }
+        Activity::CountSmart => {
+            // Ringed rows of five first, then bare ones, then full
+            // ten-frames with a few empty spots to take away.
+            let kind = if level <= 3 {
+                let full = rng.range(2, if level <= 2 { 3 } else { 4 });
+                Kind::SmartCount { full, extra: rng.range(1, 4), ringed: level <= 2, gaps: 0 }
+            } else {
+                let full = 2 * rng.range(2, 4);
+                let mut gaps = 0u64;
+                let want = rng.range(1, 4);
+                while gaps.count_ones() < want {
+                    gaps |= 1 << rng.range(0, full * 5 - 1);
+                }
+                Kind::SmartCount { full, extra: 0, ringed: false, gaps }
+            };
+            Problem { kind, prompt: "HOW MANY DOTS?" }
+        }
         Activity::DrawShape => {
             use Shape::*;
             let pool: &[Shape] = if level <= 2 { &[Circle, Triangle, Square, Rectangle] } else { &[Triangle, Square, Rectangle, Pentagon, Hexagon] };
@@ -2085,6 +2122,7 @@ mod tests {
                             | (Kind::UnitBars { .. }, Activity::TimesAsMany)
                             | (Kind::NameFraction { .. }, Activity::NameFraction)
                             | (Kind::FractionOf { .. }, Activity::FractionOf)
+                            | (Kind::SmartCount { .. }, Activity::CountSmart)
                     );
                     assert!(same, "skill {act:?} at level {level} dealt {:?}", p.kind);
                 }
@@ -2103,7 +2141,7 @@ mod tests {
         for (i, a) in skills.iter().enumerate() {
             assert!(!skills[..i].contains(a), "{a:?} sits in two skill groups");
         }
-        assert_eq!(skills.len(), 36, "every math activity has a box");
+        assert_eq!(skills.len(), 37, "every math activity has a box");
     }
 
     #[test]
@@ -2243,7 +2281,7 @@ mod tests {
                         | Kind::QuickSum { .. } | Kind::Story { .. } | Kind::Copy { .. }
                         | Kind::TakeFromTen { .. } | Kind::Doubles { .. } | Kind::Nine { .. }
                         | Kind::SplitArray { .. } | Kind::UnitBars { .. } | Kind::NameFraction { .. }
-                        | Kind::FractionOf { .. });
+                        | Kind::FractionOf { .. } | Kind::SmartCount { .. });
                     if solo_only {
                         assert_eq!(set.items.len(), 1, "{:?} needs the whole page", set.items[0].kind);
                     } else {
@@ -2736,6 +2774,7 @@ mod tests {
             assert!(has(4, topic, Activity::TakeFromTen) && has(4, topic, Activity::Doubles) && has(4, topic, Activity::AddNine));
             assert!(has(5, topic, Activity::AddNine));
             assert!(!has(1, topic, Activity::Doubles) && !has(2, topic, Activity::AddNine));
+            assert!((2..=4).all(|l| has(l, topic, Activity::CountSmart)) && !has(5, topic, Activity::CountSmart));
         }
         assert_eq!(skill_place(Activity::TakeFromTen).map(|(page, _)| page), Some(0), "SMART STRATEGIES is on page 1");
     }
@@ -2841,6 +2880,28 @@ mod tests {
                     assert!(num == 1 && (2..=4).contains(&den));
                 }
                 assert_eq!(Problem { kind, prompt: "" }.expected(), (whole / den * num).to_string());
+            }
+        }
+    }
+
+    #[test]
+    fn count_smart_rings_fives_then_drops_rings_then_counts_the_gaps() {
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::CountSmart, 200) {
+                let Kind::SmartCount { full, extra, ringed, gaps } = kind else { panic!("{kind:?}") };
+                assert_eq!(ringed, level <= 2, "rings only to level 2");
+                if level <= 3 {
+                    assert!(gaps == 0 && (1..=4).contains(&extra) && (2..=4).contains(&full));
+                    assert!(level > 2 || full <= 3);
+                } else {
+                    assert!(extra == 0 && [4, 6, 8].contains(&full), "level {level}: full ten-frames");
+                    assert!((1..=4).contains(&gaps.count_ones()) && gaps >> (full * 5) == 0, "{gaps:b}");
+                }
+                let p = Problem { kind, prompt: "" };
+                let n: u32 = p.expected().parse().unwrap();
+                assert_eq!(n, full * 5 + extra - gaps.count_ones());
+                assert!((11..=39).contains(&n));
+                assert!(p.brief().contains("count the empty spots"));
             }
         }
     }
