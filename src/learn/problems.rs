@@ -113,6 +113,9 @@ pub enum Kind {
     /// `ringed`. Set bits of `gaps` are empty spots in the full rows, cell
     /// `row * 5 + col`. The child writes how many dots.
     SmartCount { full: u32, extra: u32, ringed: bool, gaps: u64 },
+    /// A SUM HUNT grid: exactly one cell is the sum of two others, and the
+    /// child ticks it. Only dealt in a race.
+    SumHunt { cells: Vec<u32> },
 }
 
 /// What a TIMES AS MANY question asks for.
@@ -339,6 +342,76 @@ impl Fact {
             _ => unreachable!("only tick-box questions in a race"),
         }
     }
+}
+
+/// The cells of a SUM HUNT grid that equal the sum of two other cells.
+pub fn hunt_sums(cells: &[u32]) -> Vec<usize> {
+    let n = cells.len();
+    (0..n)
+        .filter(|&k| (0..n).any(|i| (i + 1..n).any(|j| i != k && j != k && cells[i] + cells[j] == cells[k])))
+        .collect()
+}
+
+/// A SUM HUNT grid sized to `level`: four numbers to 10 at level 1, six to
+/// 20 at levels 2 and 3, six to nine to 100 from level 4. Built backward: two
+/// addends and their sum, then distractors that make no second sum.
+fn sum_hunt(level: u8, rng: &mut Rng) -> Problem {
+    let (n, top) = match level {
+        ..=1 => (4, 10),
+        2 | 3 => (6, 20),
+        _ => (rng.range(6, 9) as usize, 100),
+    };
+    for _ in 0..50 {
+        let a = rng.range(1, top - 2);
+        let b = rng.range(1, top - a);
+        if a == b {
+            continue;
+        }
+        let mut cells = vec![a, b, a + b];
+        for _ in 0..200 {
+            if cells.len() == n {
+                break;
+            }
+            let d = rng.range(1, top);
+            cells.push(d);
+            let fair = !cells[..cells.len() - 1].contains(&d) && hunt_sums(&cells).len() == 1;
+            if !fair {
+                cells.pop();
+            }
+        }
+        if cells.len() == n {
+            rng.shuffle(&mut cells);
+            return Problem { kind: Kind::SumHunt { cells }, prompt: "FIND THE SUM OF TWO" };
+        }
+    }
+    Problem { kind: Kind::SumHunt { cells: hunt_fallback(level) }, prompt: "FIND THE SUM OF TWO" }
+}
+
+/// A fixed grid per level with exactly one sum, for a seed that never
+/// builds one.
+fn hunt_fallback(level: u8) -> Vec<u32> {
+    match level {
+        ..=1 => vec![2, 3, 5, 9],
+        2 | 3 => vec![19, 9, 10, 4, 3, 8],
+        _ => vec![14, 27, 41, 9, 66, 83, 30],
+    }
+}
+
+/// A SUM HUNT race: `RACE_LEN` grids at `level`, no answer twice when the
+/// level's range allows it.
+pub fn hunt_race(level: u8, rng: &mut Rng) -> Vec<Problem> {
+    let level = level.clamp(MIN_LEVEL, MAX_LEVEL);
+    let mut qs: Vec<Problem> = Vec::with_capacity(RACE_LEN);
+    let mut tries = 0;
+    while qs.len() < RACE_LEN {
+        let q = sum_hunt(level, rng);
+        tries += 1;
+        if tries < 200 && qs.iter().any(|p| p.expected() == q.expected()) {
+            continue;
+        }
+        qs.push(q);
+    }
+    qs
 }
 
 /// A race: `RACE_LEN` tick-box questions at `level`, mostly quick sums with
@@ -661,6 +734,7 @@ impl Problem {
             Kind::NameFraction { parts, .. } => format!("1/{parts}"),
             Kind::FractionOf { num, den, whole } => (whole / den * num).to_string(),
             Kind::SmartCount { full, extra, gaps, .. } => (full * 5 + extra - gaps.count_ones()).to_string(),
+            Kind::SumHunt { cells } => hunt_sums(cells).first().map(|&k| cells[k].to_string()).unwrap_or_default(),
         }
     }
 
@@ -723,7 +797,16 @@ impl Problem {
             Kind::FindShape { target, options } => options.iter().position(|o| o == target),
             Kind::QuickSum { a, op, b, options } => options.iter().position(|&o| o == apply(*a, *op, *b)),
             Kind::NameFraction { parts, options, .. } => options.iter().position(|o| o == parts),
+            Kind::SumHunt { cells } => hunt_sums(cells).first().copied(),
             _ => None,
+        }
+    }
+
+    /// How many boxes a tick-box question offers.
+    pub fn choice_count(&self) -> usize {
+        match &self.kind {
+            Kind::SumHunt { cells } => cells.len(),
+            _ => 3,
         }
     }
 
@@ -735,6 +818,7 @@ impl Problem {
             Kind::FindShape { .. } => "Count the sides on each one.",
             Kind::QuickSum { .. } => "Work it out on your fingers or with dots.",
             Kind::NameFraction { .. } => "Count the equal parts together, then look again.",
+            Kind::SumHunt { .. } => "Add two numbers, then look for what they make.",
             _ => "Look at each box again.",
         }
     }
@@ -864,7 +948,11 @@ impl Problem {
                     lower = expected.to_lowercase()
                 )
             }
-            Kind::NameShape { .. } | Kind::FindShape { .. } | Kind::QuickSum { .. } | Kind::NameFraction { .. } => format!(
+            Kind::NameShape { .. }
+            | Kind::FindShape { .. }
+            | Kind::QuickSum { .. }
+            | Kind::NameFraction { .. }
+            | Kind::SumHunt { .. } => format!(
                 "a tick-box question marked on the tablet (correct answer {expected})"
             ),
             Kind::DrawShape { shape } => format!(
@@ -2903,6 +2991,64 @@ mod tests {
                 assert!((11..=39).contains(&n));
                 assert!(p.brief().contains("count the empty spots"));
             }
+        }
+    }
+
+    /// The cells that are a sum of two others, by plain triple loop: an
+    /// independent check of `hunt_sums`.
+    fn sums_by_hand(c: &[u32]) -> Vec<usize> {
+        let mut out = Vec::new();
+        for k in 0..c.len() {
+            let mut hit = false;
+            for i in 0..c.len() {
+                for j in 0..c.len() {
+                    hit |= i != j && i != k && j != k && c[i] + c[j] == c[k];
+                }
+            }
+            if hit {
+                out.push(k);
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn every_sum_hunt_grid_has_exactly_one_sum() {
+        for level in 1..=MAX_LEVEL {
+            let mut rng = Rng::new(100 + level as u32);
+            let (sizes, top): (std::ops::RangeInclusive<usize>, u32) = match level {
+                1 => (4..=4, 10),
+                2 | 3 => (6..=6, 20),
+                _ => (6..=9, 100),
+            };
+            // Level 1's grids are few: deal enough to meet nearly all of them.
+            for _ in 0..if level == 1 { 2000 } else { 300 } {
+                let p = sum_hunt(level, &mut rng);
+                let Kind::SumHunt { cells } = &p.kind else { panic!() };
+                assert!(sizes.contains(&cells.len()), "level {level}: {cells:?}");
+                assert!(cells.iter().all(|&n| (1..=top).contains(&n)), "level {level}: {cells:?}");
+                let mut sorted = cells.clone();
+                sorted.sort();
+                sorted.dedup();
+                assert_eq!(sorted.len(), cells.len(), "no number twice: {cells:?}");
+                let sums = sums_by_hand(cells);
+                assert_eq!(sums.len(), 1, "level {level}: {cells:?} has sums at {sums:?}");
+                assert_eq!(p.choice_answer(), Some(sums[0]));
+                assert_eq!(p.choice_count(), cells.len());
+            }
+            assert_eq!(sums_by_hand(&hunt_fallback(level)).len(), 1, "level {level}'s fallback grid");
+        }
+    }
+
+    #[test]
+    fn a_hunt_race_is_ten_grids_without_a_repeated_answer() {
+        for level in 1..=MAX_LEVEL {
+            let qs = hunt_race(level, &mut Rng::new(7));
+            assert_eq!(qs.len(), RACE_LEN);
+            let mut answers: Vec<String> = qs.iter().map(|q| q.expected()).collect();
+            answers.sort();
+            answers.dedup();
+            assert!(answers.len() >= if level == 1 { 5 } else { RACE_LEN }, "level {level}: {answers:?}");
         }
     }
 }

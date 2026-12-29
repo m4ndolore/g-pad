@@ -225,6 +225,10 @@ pub fn draw(surf: &mut Surface, ui_font: &FontRef, set: &Set, header: &Header) -
                 choices = draw_name_fraction(surf, ui_font, *parts, *circle, options);
                 vec![span(&choices)]
             }
+            Kind::SumHunt { cells } => {
+                choices = draw_sum_hunt(surf, ui_font, cells);
+                vec![span(&choices)]
+            }
             Kind::UnitBars { units, value, ask, names, thing, faded } => {
                 draw_unit_bars(surf, ui_font, *units, *value, *ask, *names, thing, *faded)
             }
@@ -321,6 +325,31 @@ fn draw_name_fraction(surf: &mut Surface, font: &FontRef, parts: u32, circle: bo
             bb.add(x, y, 0);
             bb.add(x + w, y + h, 0);
             bb
+        })
+        .collect()
+}
+
+/// A SUM HUNT grid: each number in its own tick box, two across for four
+/// numbers, three across for more, rows clear of the feedback line.
+fn draw_sum_hunt(surf: &mut Surface, font: &FontRef, cells: &[u32]) -> Vec<BBox> {
+    let cols = if cells.len() <= 4 { 2 } else { 3 };
+    let rows = cells.len().div_ceil(cols) as i32;
+    let gap = (W * 4 / 100) as i32;
+    let w = ((W - 2 * MARGIN) as i32 - (cols as i32 - 1) * gap) / cols as i32;
+    let (top, bottom) = ((H * 26 / 100) as i32, feedback_y() - 40);
+    let h = ((bottom - top - (rows - 1) * gap) / rows).min((H * 12 / 100) as i32);
+    cells
+        .iter()
+        .enumerate()
+        .map(|(k, n)| {
+            let (r, c) = ((k / cols) as i32, (k % cols) as i32);
+            let (x, y) = (MARGIN as i32 + c * (w + gap), top + r * (h + gap));
+            rect_outline(surf, x, y, w, h, 5, BLACK);
+            print_tight_centered(surf, font, &n.to_string(), 100.0, x + w / 2, y + h / 2, BLACK);
+            let mut b = BBox::empty();
+            b.add(x, y, 0);
+            b.add(x + w, y + h, 0);
+            b
         })
         .collect()
 }
@@ -1528,9 +1557,12 @@ pub fn draw_menu(surf: &mut Surface, ui_font: &FontRef, level: u8, players: &[&s
         .map(|(heading, items)| (*heading, items.iter().map(|(label, _)| *label).collect()))
         .collect();
     let (mut choices, y) = draw_picker(surf, ui_font, "LEARN · MENU", "MARK A BOX TO CHOOSE", &sections, &MENU_GRID);
-    // The PLAYER and LEVEL rows: marking one re-seats the ladder and keeps
-    // the menu open; their indices continue after the named entries.
-    let (boxes, y) = filled_row(surf, ui_font, "PLAYER", players, current, 40.0, y);
+    // The PLAYER and LEVEL rows: marking a player or level re-seats the
+    // ladder and keeps the menu open; their indices continue after the named
+    // entries. TROPHIES ends the PLAYER row: the board of every player.
+    let mut row: Vec<&str> = players.to_vec();
+    row.push("TROPHIES");
+    let (boxes, y) = filled_row(surf, ui_font, "PLAYER", &row, current, 40.0, y);
     choices.extend(boxes);
     let levels: Vec<String> = (1..=super::MENU_LEVELS).map(|k| k.to_string()).collect();
     let labels: Vec<&str> = levels.iter().map(String::as_str).collect();
@@ -1599,6 +1631,9 @@ pub fn draw_trophies(surf: &mut Surface, ui_font: &FontRef, roster: &super::play
         if let Some(ms) = p.best_race_ms {
             line2.push_str(&format!("  ·  RACE {}", super::players::race_time(ms)));
         }
+        if let Some(ms) = p.best_hunt_ms {
+            line2.push_str(&format!("  ·  HUNT {}", super::players::race_time(ms)));
+        }
         let px = fit_px(ui_font, &line2, 40.0, ((W - MARGIN) as i32 - x - 70) as f32);
         print_tight_at(surf, ui_font, &line2, px, x + 70, y0 + 145, BLACK);
         // Cups in a row, spaced by their whole width, handles and all.
@@ -1629,10 +1664,10 @@ pub fn draw_trophies(surf: &mut Surface, ui_font: &FontRef, roster: &super::play
 /// finished, the finish line instead. NEW races again; there is no DONE.
 pub fn draw_race(surf: &mut Surface, ui_font: &FontRef, race: &super::Race, player: &str) -> HitMap {
     surf.fill_rect(0, 0, W, H, WHITE);
-    print(surf, ui_font, &format!("{player} · SPEED RACE"), 32.0, MARGIN, 40, BLACK);
+    print(surf, ui_font, &format!("{player} · {}", race.kind.name()), 32.0, MARGIN, 40, BLACK);
     let mut choices = Vec::new();
     if let Some(res) = race.result {
-        draw_race_finish(surf, ui_font, race.misses, &res);
+        draw_race_finish(surf, ui_font, race.kind, race.misses, &res);
     } else if let Some(q) = race.question() {
         let n = race.questions.len().max(1) as i32;
         print_tight_centered(surf, ui_font, &format!("{} / {n}", race.at + 1), 64.0, (W / 2) as i32,
@@ -1653,6 +1688,7 @@ pub fn draw_race(surf: &mut Surface, ui_font: &FontRef, race: &super::Race, play
             Kind::QuickSum { a, op, b, options } => draw_quick_sum(surf, ui_font, *a, *op, *b, options),
             Kind::NameShape { shape, options } => draw_name_shape(surf, ui_font, *shape, options),
             Kind::FindShape { options, .. } => draw_find_shape(surf, options),
+            Kind::SumHunt { cells } => draw_sum_hunt(surf, ui_font, cells),
             _ => Vec::new(),
         };
     }
@@ -1663,12 +1699,13 @@ pub fn draw_race(surf: &mut Surface, ui_font: &FontRef, race: &super::Race, play
 
 /// The finish line: the time, how it compares, and what it earned. A miss
 /// is never counted out loud; a race with none says so.
-fn draw_race_finish(surf: &mut Surface, font: &FontRef, misses: u32, res: &super::RaceResult) {
+fn draw_race_finish(surf: &mut Surface, font: &FontRef, kind: super::RaceKind, misses: u32, res: &super::RaceResult) {
     use super::players::race_time;
     let cx = (W / 2) as i32;
     print_tight_centered(surf, font, "FINISHED!", 110.0, cx, (H * 15 / 100) as i32, BLACK);
     print_tight_centered(surf, font, &race_time(res.ms), 220.0, cx, (H * 31 / 100) as i32, BLACK);
     let line = match res.best_before {
+        None if kind == super::RaceKind::Hunt => "YOUR FIRST HUNT!".to_string(),
         None => "YOUR FIRST RACE!".to_string(),
         Some(_) if res.record => "NEW RECORD!".to_string(),
         Some(best) => format!("YOUR BEST IS {}", race_time(best)),
@@ -2093,7 +2130,7 @@ mod tests {
         for level in 1..=crate::learn::problems::MAX_LEVEL {
             let mut s = crate::learn::Session::start_at(level, 77);
             s.open_menu();
-            assert!(s.choose_menu(crate::learn::menu_index(crate::learn::Pick::Race).unwrap()));
+            assert!(s.choose_menu(crate::learn::menu_index(crate::learn::Pick::Race(crate::learn::RaceKind::Speed)).unwrap()));
             for q in 0..crate::learn::problems::RACE_LEN {
                 s.draw(&mut surf, &font);
                 let map = &s.hits;
@@ -2120,9 +2157,11 @@ mod tests {
         let (_buf, mut surf) = page();
         let players = ["FOX", "OWL", "BEAR"];
         let map = draw_menu(&mut surf, &font, 2, &players, 1);
-        // The named entries, then the PLAYER boxes, then the LEVEL boxes.
+        // The named entries, then the PLAYER boxes and TROPHIES, then the
+        // LEVEL boxes, all above the footer.
         let named: usize = crate::learn::MENU.iter().map(|(_, items)| items.len()).sum();
-        assert_eq!(map.choices.len(), named + players.len() + crate::learn::MENU_LEVELS as usize);
+        assert_eq!(map.choices.len(), named + players.len() + 1 + crate::learn::MENU_LEVELS as usize);
+        assert!(map.choices.iter().all(|b| b.y1 < box_top()), "the LEVEL row runs into the footer");
         assert!(map.done.is_empty() && map.new.is_empty() && map.menu.is_empty() && map.answer.is_empty());
         for (i, b) in map.choices.iter().enumerate() {
             assert!(!b.is_empty());
@@ -2141,8 +2180,8 @@ mod tests {
         // The current player's and level's boxes are filled solid; the
         // others are outlines.
         let player = &map.choices[named + 1]; // OWL
-        let level = &map.choices[named + players.len() + 1]; // level 2
-        for (current, other) in [(player, &map.choices[named]), (level, &map.choices[named + players.len()])] {
+        let level = &map.choices[named + players.len() + 2]; // level 2
+        for (current, other) in [(player, &map.choices[named]), (level, &map.choices[named + players.len() + 1])] {
             assert!(
                 dark_in(&surf, current) > dark_in(&surf, other) * 3,
                 "the current player and level must read at a glance"
@@ -2493,6 +2532,24 @@ mod tests {
             assert_eq!(map.blanks.len(), 1);
             assert_eq!(dark_in(&surf, &map.answer), 0, "dots inside the answer box");
             assert!(map.answer.y1 < feedback_y());
+        }
+    }
+
+    #[test]
+    fn a_sum_hunt_grid_is_disjoint_tick_boxes_above_the_feedback() {
+        use crate::learn::problems::{Kind, Problem};
+        let font = ui_font();
+        for cells in [vec![2, 3, 5, 9], vec![19, 9, 10, 4, 3, 8], vec![14, 27, 41, 9, 66, 83, 30, 1, 2]] {
+            let (_buf, mut surf) = page();
+            let p = Problem { kind: Kind::SumHunt { cells: cells.clone() }, prompt: "TEST" };
+            let map = draw(&mut surf, &font, &solo(p), &Header::plain(3, 0, 0));
+            assert_eq!(map.choices.len(), cells.len());
+            for (i, a) in map.choices.iter().enumerate() {
+                assert!(a.y1 < feedback_y() && a.x1 < W as i32 && dark_in(&surf, a) > 100);
+                for b in &map.choices[i + 1..] {
+                    assert!(a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0, "hunt boxes overlap");
+                }
+            }
         }
     }
 }

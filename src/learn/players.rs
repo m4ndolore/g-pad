@@ -2,7 +2,7 @@
 //!
 //! Players are animals (FOX, OWL, BEAR) unless `RIDDLE_LEARN_PLAYERS` names
 //! them — nothing about the children is stored or shown. Each keeps a level,
-//! lifetime stars, the highest level reached, and a best race time, in
+//! lifetime stars, the highest level reached, and a best time per race, in
 //! `$RIDDLE_DATA_DIR/learn-players` on the tablet: plain `NAME.field=value`
 //! lines, keyed by name so a renamed roster keeps whoever it still names.
 //!
@@ -26,8 +26,10 @@ pub struct Player {
     pub level: u8,
     pub stars: u32,
     pub best_level: u8,
-    /// Fastest finished race, in milliseconds.
+    /// Fastest finished speed race, in milliseconds.
     pub best_race_ms: Option<u64>,
+    /// Fastest finished SUM HUNT, in milliseconds.
+    pub best_hunt_ms: Option<u64>,
     /// Right answers per strategy with its step printed, by strategy key.
     /// At `problems::FADE_AFTER` the step becomes a blank for this child.
     pub printed: Vec<(String, u32)>,
@@ -35,7 +37,15 @@ pub struct Player {
 
 impl Player {
     fn new(name: &str) -> Self {
-        Self { name: name.to_string(), level: 1, stars: 0, best_level: 1, best_race_ms: None, printed: Vec::new() }
+        Self {
+            name: name.to_string(),
+            level: 1,
+            stars: 0,
+            best_level: 1,
+            best_race_ms: None,
+            best_hunt_ms: None,
+            printed: Vec::new(),
+        }
     }
 
     fn printed_count(&self, key: &str) -> u32 {
@@ -117,6 +127,7 @@ impl Roster {
                 "stars" => p.stars = value.parse().unwrap_or(0),
                 "best_level" => p.best_level = value.parse::<u8>().unwrap_or(1).clamp(1, super::problems::MAX_LEVEL),
                 "race_ms" => p.best_race_ms = value.parse().ok(),
+                "hunt_ms" => p.best_hunt_ms = value.parse().ok(),
                 _ => {}
             }
         }
@@ -133,6 +144,9 @@ impl Roster {
             ));
             if let Some(ms) = p.best_race_ms {
                 out.push_str(&format!("{}.race_ms={ms}\n", p.name));
+            }
+            if let Some(ms) = p.best_hunt_ms {
+                out.push_str(&format!("{}.hunt_ms={ms}\n", p.name));
             }
             for (strategy, n) in &p.printed {
                 out.push_str(&format!("{}.fade.{strategy}={n}\n", p.name));
@@ -226,15 +240,28 @@ impl Roster {
             .collect()
     }
 
-    /// A finished race in `ms`. True when it beats this player's best.
-    pub fn race_finished(&mut self, ms: u64) -> bool {
+    /// A finished race of `kind` in `ms`. True when it beats this player's
+    /// best at that kind: a speed race and a hunt keep separate records.
+    pub fn race_finished(&mut self, kind: super::RaceKind, ms: u64) -> bool {
         let p = &mut self.players[self.current];
-        let record = p.best_race_ms.is_none_or(|best| ms < best);
+        let best = match kind {
+            super::RaceKind::Speed => &mut p.best_race_ms,
+            super::RaceKind::Hunt => &mut p.best_hunt_ms,
+        };
+        let record = best.is_none_or(|b| ms < b);
         if record {
-            p.best_race_ms = Some(ms);
+            *best = Some(ms);
         }
         self.save();
         record
+    }
+
+    /// The current player's best at `kind`, if they have finished one.
+    pub fn best_ms(&self, kind: super::RaceKind) -> Option<u64> {
+        match kind {
+            super::RaceKind::Speed => self.player().best_race_ms,
+            super::RaceKind::Hunt => self.player().best_hunt_ms,
+        }
     }
 
     /// Player indices by stars, most first: the leaderboard's order. Ties
@@ -304,10 +331,13 @@ mod tests {
         assert!(!r.set_level(2) && !r.set_level(3), "going back down, or back to it, is not");
         assert!(r.switch(1));
         assert_eq!(r.player().level, 1, "OWL keeps OWL's level");
-        assert!(r.race_finished(60_000), "a first race is a record");
-        assert!(!r.race_finished(70_000));
-        assert!(r.race_finished(50_000));
+        use super::super::RaceKind::{Hunt, Speed};
+        assert!(r.race_finished(Speed, 60_000), "a first race is a record");
+        assert!(!r.race_finished(Speed, 70_000));
+        assert!(r.race_finished(Speed, 50_000));
         assert_eq!(r.player().best_race_ms, Some(50_000));
+        assert!(r.race_finished(Hunt, 90_000), "a hunt keeps its own record");
+        assert_eq!((r.best_ms(Speed), r.best_ms(Hunt)), (Some(50_000), Some(90_000)));
         assert!(!r.switch(9));
         assert_eq!((r.players[0].level, r.players[0].best_level), (3, 3), "FOX kept FOX's level");
     }
@@ -345,6 +375,7 @@ mod tests {
         r.award(0);
         r.switch(2);
         r.players[2].best_race_ms = Some(42_000);
+        r.players[2].best_hunt_ms = Some(61_000);
         let text = r.to_text() + "GHOST.stars=999\njunk\nFOX.level=99\n";
         let back = Roster::from_text(&names_from(None), &text);
         assert_eq!(back.current, 2);
@@ -352,6 +383,7 @@ mod tests {
         assert_eq!(back.players[0].stars, 1);
         assert_eq!(back.players[0].best_level, 4);
         assert_eq!(back.players[2].best_race_ms, Some(42_000));
+        assert_eq!(back.players[2].best_hunt_ms, Some(61_000));
         assert!(back.players.iter().all(|p| p.name != "GHOST"));
         // A player the config no longer names survives a save, and comes
         // back as they were when named again.
