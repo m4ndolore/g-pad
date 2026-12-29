@@ -53,11 +53,29 @@ pub enum Page {
     /// The chess board is up over the page. The board owns input until its
     /// MENU button closes it; drawing this page draws the menu.
     Chess,
-    /// The leaderboard: every player's stars, trophies, best level and race.
-    /// Its MENU box goes back to the menu.
+    /// The leaderboard: every player's stars, trophies, best level and race
+    /// times. Its MENU box goes back to the menu.
     Trophies,
-    /// A speed race under way, or its finish line.
+    /// A race under way (SPEED RACE or SUM HUNT), or its finish line.
     Race(Race),
+}
+
+/// The two races: quick sums and shapes, or hunting a sum in a grid. Both
+/// run on the same clock, stars, and finish line; each keeps its own record.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RaceKind {
+    Speed,
+    Hunt,
+}
+
+impl RaceKind {
+    /// The race's name, as the menu and its page header print it.
+    pub fn name(self) -> &'static str {
+        match self {
+            RaceKind::Speed => "SPEED RACE",
+            RaceKind::Hunt => "SUM HUNT",
+        }
+    }
 }
 
 /// Ten tick-box questions against the clock. The clock starts when the race
@@ -65,6 +83,7 @@ pub enum Page {
 /// question, and the time it costs is the penalty.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Race {
+    pub kind: RaceKind,
     pub questions: Vec<problems::Problem>,
     /// The question being answered; `questions.len()` once finished.
     pub at: usize,
@@ -113,16 +132,15 @@ pub enum Pick {
     Skills,
     /// Open the kids' chess board.
     Chess,
-    /// Open the leaderboard.
-    Trophies,
-    /// Start a speed race; NEW races again.
-    Race,
+    /// Start a race of this kind; NEW races again.
+    Race(RaceKind),
     /// Deal this game (by `games::Game::nth` index) on every NEW.
     Game(usize),
 }
 
 /// The menu's named entries, section by section, in choice-index order; the
-/// PLAYER boxes follow them, then the LEVEL boxes. `sheet::draw_menu` draws this table and
+/// PLAYER boxes follow them, then TROPHIES at the end of the PLAYER row,
+/// then the LEVEL boxes. `sheet::draw_menu` draws this table and
 /// `Session::choose_menu` reads it, so a box and its meaning cannot drift.
 pub const MENU: &[(&str, &[(&str, Pick)])] = &[
     (
@@ -139,8 +157,8 @@ pub const MENU: &[(&str, &[(&str, Pick)])] = &[
     (
         "GAMES",
         &[
-            ("SPEED RACE", Pick::Race),
-            ("TROPHIES", Pick::Trophies),
+            ("SPEED RACE", Pick::Race(RaceKind::Speed)),
+            ("SUM HUNT", Pick::Race(RaceKind::Hunt)),
             ("CHESS", Pick::Chess),
             ("DOODLE CRITTER", Pick::Game(0)),
             ("GUESSING GAME", Pick::Game(1)),
@@ -184,7 +202,7 @@ enum PlayPolicy {
 enum Focus {
     Practice(problems::Topic),
     Game(usize),
-    Race,
+    Race(RaceKind),
 }
 
 pub struct Session {
@@ -327,13 +345,22 @@ impl Session {
         };
     }
 
-    fn new_race(&mut self) -> Page {
-        let previous = match &self.page {
-            Page::Race(r) => &r.questions[..(r.at + 1).min(r.questions.len())],
-            _ => &[],
+    fn new_race(&mut self, kind: RaceKind) -> Page {
+        let questions = match kind {
+            RaceKind::Speed => {
+                // NEW after a speed race avoids its questions; a hunt's grids
+                // are no guide to a speed race.
+                let previous = match &self.page {
+                    Page::Race(r) if r.kind == RaceKind::Speed => &r.questions[..(r.at + 1).min(r.questions.len())],
+                    _ => &[],
+                };
+                problems::race(self.ladder.level, &mut self.rng, previous)
+            }
+            RaceKind::Hunt => problems::hunt_race(self.ladder.level, &mut self.rng),
         };
         Page::Race(Race {
-            questions: problems::race(self.ladder.level, &mut self.rng, previous),
+            kind,
+            questions,
             at: 0,
             misses: 0,
             started: std::time::Instant::now(),
@@ -353,8 +380,9 @@ impl Session {
     /// or the session score: the race is the game, the ladder is the lesson.
     pub fn race_answer(&mut self, i: usize, now: std::time::Instant) -> Option<RaceStep> {
         let Page::Race(race) = &mut self.page else { return None };
-        let right = race.question()?.choice_answer()?;
-        if i >= 3 {
+        let q = race.question()?;
+        let right = q.choice_answer()?;
+        if i >= q.choice_count() {
             return None;
         }
         if i != right {
@@ -366,8 +394,8 @@ impl Session {
             return Some(RaceStep::Right);
         }
         let ms = now.saturating_duration_since(race.started).as_millis() as u64;
-        let best_before = self.roster.player().best_race_ms;
-        let record = self.roster.race_finished(ms);
+        let best_before = self.roster.best_ms(race.kind);
+        let record = self.roster.race_finished(race.kind, ms);
         let stars = RACE_STARS
             + if race.misses == 0 { RACE_PERFECT_STARS } else { 0 }
             + if record && best_before.is_some() { RACE_RECORD_STARS } else { 0 };
@@ -402,8 +430,8 @@ impl Session {
                 self.page = Page::Play(games::Game::nth(g));
                 return;
             }
-            Focus::Race => {
-                self.page = self.new_race();
+            Focus::Race(kind) => {
+                self.page = self.new_race(kind);
                 return;
             }
             Focus::Practice(t) => t,
@@ -462,7 +490,7 @@ impl Session {
             match menu_entries().nth(i).map(|&(_, p)| p) {
                 Some(Pick::Topic(t)) => Focus::Practice(t),
                 Some(Pick::Game(g)) => Focus::Game(g),
-                Some(Pick::Race) => Focus::Race,
+                Some(Pick::Race(kind)) => Focus::Race(kind),
                 Some(Pick::Skills) => {
                     self.page = Page::Skills(0);
                     return true;
@@ -471,18 +499,19 @@ impl Session {
                     self.page = Page::Chess;
                     return true;
                 }
-                Some(Pick::Trophies) => {
-                    self.page = Page::Trophies;
-                    return true;
-                }
                 None => {
                     // A PLAYER box: switch to them and seat the ladder on
-                    // their level. A LEVEL box after those: re-seat the
-                    // ladder there (it still walks up and down from the new
-                    // rung). Either way the menu stays up, redrawn with the
-                    // pick filled in, so a topic can still be chosen.
+                    // their level. TROPHIES ends that row and opens the
+                    // leaderboard. A LEVEL box after it: re-seat the ladder
+                    // there (it still walks up and down from the new rung).
+                    // A player or level pick keeps the menu up, redrawn with
+                    // the pick filled in, so a topic can still be chosen.
                     let k = i - menu_entries().count();
                     let n = self.roster.players.len();
+                    if k == n {
+                        self.page = Page::Trophies;
+                        return true;
+                    }
                     if k < n {
                         // A new player starts their own session: today's
                         // points and treat count were someone else's.
@@ -495,7 +524,7 @@ impl Session {
                         self.ladder = problems::Ladder::new(self.roster.player().level);
                         return true;
                     }
-                    let k = k - n;
+                    let k = k - n - 1;
                     if k >= MENU_LEVELS as usize {
                         return false;
                     }
@@ -509,7 +538,7 @@ impl Session {
         self.earned = 0;
         match self.focus {
             Focus::Game(g) => self.page = Page::Play(games::Game::nth(g)),
-            Focus::Race => self.page = self.new_race(),
+            Focus::Race(kind) => self.page = self.new_race(kind),
             Focus::Practice(topic) => {
                 self.rot += 1;
                 self.page = Page::Practice(problems::generate_set(self.ladder.level, topic, self.rot, &mut self.rng, &self.roster.earned()));
@@ -629,7 +658,7 @@ impl Session {
         }
         let p = self.as_practice()?;
         let right = p.choice_answer()?;
-        if i >= 3 {
+        if i >= p.choice_count() {
             return None;
         }
         if i == right {
@@ -756,8 +785,12 @@ mod tests {
         menu_entries().count() + i
     }
 
+    fn trophies_box() -> usize {
+        menu_entries().count() + players::Roster::in_memory().players.len()
+    }
+
     fn level_box(level: u8) -> usize {
-        menu_entries().count() + players::Roster::in_memory().players.len() + level as usize - 1
+        trophies_box() + level as usize
     }
 
     #[test]
@@ -941,20 +974,21 @@ mod tests {
 
     #[test]
     fn every_menu_box_maps_to_a_selection() {
-        // The named entries, then the PLAYER boxes, then the LEVEL boxes.
+        // The named entries, then the PLAYER boxes and TROPHIES, then the
+        // LEVEL boxes.
         let named = menu_entries().count();
         let players = players::Roster::in_memory().players.len();
-        for i in 0..named + players + MENU_LEVELS as usize {
+        for i in 0..named + players + 1 + MENU_LEVELS as usize {
             let mut s = Session::start_at(1, 5);
             s.open_menu();
             assert!(s.choose_menu(i), "menu box {i} must select something");
             // MATH SKILLS and the player and level boxes keep a picker up,
             // CHESS leaves the board's marker, TROPHIES the leaderboard, and
             // every other pick deals a page.
-            let stays = i == pick(Pick::Skills) || i >= named;
+            let stays = i == pick(Pick::Skills) || (i >= named && i != trophies_box());
             assert_eq!(s.is_menu(), stays, "menu box {i} left the wrong page up");
             assert_eq!(s.page == Page::Chess, i == pick(Pick::Chess));
-            assert_eq!(s.page == Page::Trophies, i == pick(Pick::Trophies));
+            assert_eq!(s.page == Page::Trophies, i == trophies_box());
         }
         // And every skills box, on either page, latches its skill and leaves.
         for act in problems::math_skills() {
@@ -1037,7 +1071,7 @@ mod tests {
         use std::time::{Duration, Instant};
         let mut s = Session::start_at(2, 5);
         s.open_menu();
-        assert!(s.choose_menu(pick(Pick::Race)));
+        assert!(s.choose_menu(pick(Pick::Race(RaceKind::Speed))));
         assert!(s.is_race() && !s.is_menu() && !s.needs_ink());
         assert!(s.instruction().is_empty(), "a race never asks the tutor");
         let (level, score) = (s.level(), s.score);
@@ -1150,5 +1184,35 @@ mod tests {
             assert!(s.choose_menu(m));
         }
         assert!(!faded(&s));
+    }
+
+    #[test]
+    fn a_sum_hunt_ticks_any_box_in_its_grid_and_keeps_its_own_record() {
+        use std::time::Duration;
+        let mut s = Session::start_at(5, 3);
+        s.open_menu();
+        assert!(s.choose_menu(pick(Pick::Race(RaceKind::Hunt))));
+        let Page::Race(r) = &s.page else { panic!("no hunt up") };
+        assert_eq!(r.kind, RaceKind::Hunt);
+        let t0 = r.started;
+        let mut past_three = false;
+        for q in 0..problems::RACE_LEN {
+            let Page::Race(r) = &s.page else { panic!() };
+            let n = r.question().unwrap().choice_count();
+            assert!(n >= 6);
+            assert_eq!(s.race_answer(n, t0), None, "no box past the grid");
+            let right = right_box(&s);
+            past_three |= right >= 3;
+            let wrong = (right + 1) % n;
+            assert_eq!(s.race_answer(wrong, t0), Some(RaceStep::Wrong), "a wrong box past three still counts");
+            let want = if q + 1 == problems::RACE_LEN { RaceStep::Finished } else { RaceStep::Right };
+            assert_eq!(s.race_answer(right, t0 + Duration::from_secs(70)), Some(want));
+        }
+        assert!(past_three, "some answer sits past the third box");
+        assert_eq!(s.roster().player().best_hunt_ms, Some(70_000));
+        assert_eq!(s.roster().player().best_race_ms, None, "a hunt is not a speed race");
+        s.next();
+        let Page::Race(r) = &s.page else { panic!() };
+        assert_eq!((r.kind, r.at), (RaceKind::Hunt, 0), "NEW hunts again");
     }
 }

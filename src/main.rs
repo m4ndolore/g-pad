@@ -719,34 +719,36 @@ fn learn_sheets(dir: &str) -> i32 {
         println!("{path}");
         session.next();
     }
-    // A race at levels 1, 3 and 5, as dealt, then a finish line.
-    let race_box = learn::menu_index(learn::Pick::Race).expect("SPEED RACE is on the menu");
-    for level in [1u8, 3, 5] {
-        let mut session = learn::Session::start_at(level, 50 + level as u32);
-        session.open_menu();
-        session.choose_menu(race_box);
-        session.draw(&mut surf, &ui_font);
-        let path = format!("{dir}/learn-race-L{level}.png");
-        if let Err(e) = dump_page(&surf, &path) {
-            eprintln!("g-pad: write {path}: {e}");
-            return 1;
-        }
-        println!("{path}");
-        if level == 3 {
-            let done = Instant::now() + Duration::from_secs(48);
-            while let Some(right) = match &session.page {
-                learn::Page::Race(r) => r.question().and_then(|q| q.choice_answer()),
-                _ => None,
-            } {
-                session.race_answer(right, done);
-            }
+    // Each race at levels 1, 3 and 5, as dealt, then a finish line.
+    for (kind, tag) in [(learn::RaceKind::Speed, "race"), (learn::RaceKind::Hunt, "hunt")] {
+        let race_box = learn::menu_index(learn::Pick::Race(kind)).expect("both races are on the menu");
+        for level in [1u8, 3, 5] {
+            let mut session = learn::Session::start_at(level, 50 + level as u32);
+            session.open_menu();
+            session.choose_menu(race_box);
             session.draw(&mut surf, &ui_font);
-            let path = format!("{dir}/learn-race-finish.png");
+            let path = format!("{dir}/learn-{tag}-L{level}.png");
             if let Err(e) = dump_page(&surf, &path) {
                 eprintln!("g-pad: write {path}: {e}");
                 return 1;
             }
             println!("{path}");
+            if level == 3 {
+                let done = Instant::now() + Duration::from_secs(48);
+                while let Some(right) = match &session.page {
+                    learn::Page::Race(r) => r.question().and_then(|q| q.choice_answer()),
+                    _ => None,
+                } {
+                    session.race_answer(right, done);
+                }
+                session.draw(&mut surf, &ui_font);
+                let path = format!("{dir}/learn-{tag}-finish.png");
+                if let Err(e) = dump_page(&surf, &path) {
+                    eprintln!("g-pad: write {path}: {e}");
+                    return 1;
+                }
+                println!("{path}");
+            }
         }
     }
     // A tick-box question, answered right and then wrong, through the same

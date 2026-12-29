@@ -149,6 +149,15 @@ misses, 2 more for beating your own best. NEW races again. Races move
 neither the ladder nor the session score: the race is the game, the ladder
 is the lesson. Each player's best time is on the leaderboard.
 
+**SUM HUNT** (a GAMES entry) runs on the same clock, stars, and finish line:
+ten grids of numbers, and in each exactly one number is the sum of two
+others; the child ticks it. Four numbers to 10 at level 1, six to 20 at
+levels 2 and 3, six to nine to 100 from level 4. Each grid is built
+backward (two addends and their sum, then numbers that make no second sum),
+with a fixed grid per level for a seed that never builds one, and no
+answer repeats within a hunt where the range allows. A hunt keeps its own
+best time (`NAME.hunt_ms`), apart from the speed race's.
+
 ## Players, stars, and trophies
 
 The menu's PLAYER row lists who can play: FOX, OWL, and BEAR, or the names
@@ -164,9 +173,10 @@ the board is a fair race. Every 25 stars is a **trophy**, and a right answer
 that wins one says NEW TROPHY! in place of the tutor's cheer; reaching a
 level for the first time says LEVEL UP!.
 
-**TROPHIES** (a GAMES entry) is the leaderboard: every player, most stars
-first, with a 1ST/2ND/3RD medal (ties share a place), their stars, best
-level, best race, and a cup per trophy. Its MENU box goes back.
+**TROPHIES** (the last box of the menu's PLAYER row) is the leaderboard:
+every player, most stars first, with a 1ST/2ND/3RD medal (ties share a
+place), their stars, best level, best race and hunt times, and a cup per
+trophy. Its MENU box goes back.
 
 Everything persists on the tablet in `$RIDDLE_DATA_DIR/learn-players`
 (`/home/root/g-pad-data` by default): plain `NAME.field=value` lines, keyed
@@ -217,9 +227,9 @@ letters genuinely touch the lines the child is told to reach.
 
 A mark in MENU deals the picker, three boxes across: two labeled sections,
 **PRACTICE** (Math, Math Skills, Writing, Write Numbers, Shapes, Surprise
-Mix) and **GAMES** (Speed Race, Trophies, Chess, Doodle Critter, Guessing
-Game, Story Time), then a **PLAYER** row and a **LEVEL** row of five numbered boxes, the
-current player and level filled solid. A mark in an entry deals that
+Mix) and **GAMES** (Speed Race, Sum Hunt, Chess, Doodle Critter, Guessing
+Game, Story Time), then a **PLAYER** row (each player, then TROPHIES) and a
+**LEVEL** row of six numbered boxes, the current player and level filled solid. A mark in an entry deals that
 page at once, and the choice is *sticky*: a picked game deals itself again on
 every NEW, a picked topic narrows the practice rotation (math only, or tracing
 only) until the menu says otherwise. Surprise Mix restores the default deck.
