@@ -225,6 +225,7 @@ pub fn draw(surf: &mut Surface, ui_font: &FontRef, set: &Set, header: &Header) -
             Kind::TakeFromTen { a, b, faded } => draw_take_from_ten(surf, ui_font, *a, *b, *faded),
             Kind::Doubles { a, b, faded } => draw_doubles(surf, ui_font, *a, *b, *faded),
             Kind::Nine { a, op, faded } => draw_nine(surf, ui_font, *a, *op, *faded),
+            Kind::SplitArray { rows, cols, faded } => draw_split_array(surf, ui_font, *rows, *cols, *faded),
             // The band figures: scale to their slice of the page.
             Kind::Equation { a, op, b } => vec![draw_equation(surf, ui_font, *a, *op, *b, band)],
             Kind::Bar { whole, parts, blank } => vec![draw_bar(surf, ui_font, *whole, *parts, *blank, band)],
@@ -522,6 +523,64 @@ fn draw_doubles(surf: &mut Surface, font: &FontRef, a: u32, b: u32, faded: bool)
     let step = step_row(surf, font, &format!("{double} + {double} = "), 2 * double, faded, step_y);
     print_centered(surf, font, "AND 1 MORE", 40.0, (W / 2) as i32, step_y + (W * 14 / 100) as i32 * 3 / 8 + 50, BLACK);
     step_then_answer(step, answer)
+}
+
+/// A break-apart times fact: `rows x cols = [ ]` over a dot array cut by a
+/// dashed line into the two parts `split_of` names, each labeled with its
+/// fact. Printed, the top row reads `6 x 7 = 35 + 7 = [ ]`; faded, the part
+/// products are boxes and the top row is the bare fact. The 9s draw ten
+/// rows with the last crossed out: ten groups less one.
+fn draw_split_array(surf: &mut Surface, font: &FontRef, rows: u32, cols: u32, faded: bool) -> Vec<BBox> {
+    let (first, second, take) = crate::learn::problems::split_of(rows);
+    let (p1, p2) = (first * cols, second * cols);
+    let cy = (H * 24 / 100) as i32;
+    let mut tokens = vec![rows.to_string(), "x".into(), cols.to_string(), "=".into()];
+    if !faded {
+        let g = if take { "-" } else { "+" };
+        tokens.extend([p1.to_string(), g.into(), p2.to_string(), "=".into()]);
+    }
+    let (answer, _) = row_with_box(surf, font, &tokens, cy);
+
+    // The array: `drawn` rows, cut after `drawn - second`.
+    let drawn = if take { first } else { first + second } as i32;
+    let cut = drawn - second as i32;
+    let (y_top, y_bot) = ((H * 37 / 100) as i32, (H * 66 / 100) as i32);
+    // Capped so the widest array stops a dot short of the part labels.
+    let gap = ((y_bot - y_top) / (drawn + 1)).min(90).min((W * 36 / 100) as i32 / (cols as i32 - 1).max(1));
+    let x0 = (W * 12 / 100) as i32;
+    let x_last = x0 + (cols as i32 - 1) * gap;
+    let row_y = |k: i32| y_top + gap / 2 + k * gap + if k >= cut { gap } else { 0 };
+    for k in 0..drawn {
+        for c in 0..cols as i32 {
+            surf.stamp(x0 + c * gap, row_y(k), gap * 26 / 100, BLACK);
+        }
+    }
+    let cut_y = (row_y(cut - 1) + row_y(cut)) / 2;
+    dashed_hline(surf, x0 - gap / 2, x_last + gap / 2, cut_y, 2, BLACK);
+    if take {
+        let y = row_y(drawn - 1);
+        line(surf, x0 - gap / 2, y, x_last + gap / 2, y, 5, BLACK);
+    }
+
+    // Each part's fact, to the right of its rows: printed, or a box to fill.
+    let (bw, bh) = box_size();
+    let (sw, sh) = (bw * 3 / 5, bh * 3 / 5);
+    let lx = (W * 56 / 100) as i32;
+    let c1 = ((row_y(0) + row_y(cut - 1)) / 2).max(answer.y1 + 130 + sh / 2);
+    let c2 = ((row_y(cut) + row_y(drawn - 1)) / 2).max(c1 + sh + 24);
+    let mut steps = Vec::new();
+    for (n, product, y) in [(first, p1, c1), (second, p2, c2)] {
+        let lead = format!("{n} x {cols} = ");
+        if faded {
+            print_tight_at(surf, font, &lead, 72.0, lx, y, BLACK);
+            let x = lx + tight_width(font, &lead, 72.0) + 16;
+            steps.push(answer_box(surf, x, y - sh / 2, sw, sh));
+        } else {
+            print_tight_at(surf, font, &format!("{lead}{product}"), 72.0, lx, y, BLACK);
+        }
+    }
+    steps.push(answer);
+    steps
 }
 
 /// Adding or taking 9: `a ± 9 = [ ]`, the step `a ± 10` printed (or a box),
@@ -2116,6 +2175,13 @@ mod tests {
                 Kind::Nine { a: 34, op: Op::Add, faded },
                 Kind::Nine { a: 89, op: Op::Add, faded },
                 Kind::Nine { a: 19, op: Op::Sub, faded },
+                Kind::SplitArray { rows: 3, cols: 9, faded },
+                Kind::SplitArray { rows: 4, cols: 2, faded },
+                Kind::SplitArray { rows: 6, cols: 7, faded },
+                Kind::SplitArray { rows: 7, cols: 9, faded },
+                Kind::SplitArray { rows: 8, cols: 9, faded },
+                Kind::SplitArray { rows: 9, cols: 9, faded },
+                Kind::SplitArray { rows: 9, cols: 2, faded },
             ]
         };
         for faded in [false, true] {
@@ -2133,12 +2199,20 @@ mod tests {
                 if !faded {
                     continue;
                 }
-                let (step, answer) = (map.blanks[0], map.answer);
-                assert!(step.y0 - answer.y1 >= 120, "{kind:?}: the step must sit a row below the answer");
-                // A child's digit filling the step box, edge to edge.
-                let mut ink = crate::ink::Ink::new();
-                for x in (step.x0..=step.x1).step_by(8) {
-                    ink.pen_point(&mut surf, x, (step.y0 + step.y1) / 2, 4);
+                let answer = map.answer;
+                for (i, a) in map.blanks.iter().enumerate() {
+                    for b in &map.blanks[i + 1..] {
+                        let apart = a.x1 < b.x0 || b.x1 < a.x0 || a.y1 < b.y0 || b.y1 < a.y0;
+                        assert!(apart, "{kind:?}: two boxes overlap");
+                    }
+                }
+                for step in &map.blanks[..map.blanks.len() - 1] {
+                    let step = *step;
+                    assert!(step.y0 - answer.y1 >= 120, "{kind:?}: the step must sit a row below the answer");
+                    // A child's digit filling the step box, edge to edge.
+                    let mut ink = crate::ink::Ink::new();
+                    for x in (step.x0..=step.x1).step_by(8) {
+                        ink.pen_point(&mut surf, x, (step.y0 + step.y1) / 2, 4);
                 }
                 ink.pen_up();
                 for y in (step.y0..=step.y1).step_by(8) {
@@ -2148,6 +2222,7 @@ mod tests {
                 let crop = ink.crop_for(&answer, 30);
                 assert_eq!((crop.x0, crop.y0, crop.x1, crop.y1), (answer.x0, answer.y0, answer.x1, answer.y1),
                     "{kind:?}: step ink leaked into the answer's crop");
+                }
             }
         }
         // A plain double has no step at all.

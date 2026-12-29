@@ -94,6 +94,10 @@ pub enum Kind {
     /// line with a ten-jump and a one-step back. The step `a ± 10` is printed
     /// (a blank once `faded`); the child writes the answer.
     Nine { a: u32, op: Op, faded: bool },
+    /// A break-apart times fact: `rows x cols` as a dot array cut into two
+    /// arrays the child knows (`split_of(rows)`), each labeled with its fact.
+    /// Once `faded`, the two part products are blanks.
+    SplitArray { rows: u32, cols: u32, faded: bool },
 }
 
 /// Printed strategy steps a child must get right before one becomes a
@@ -101,7 +105,8 @@ pub enum Kind {
 pub const FADE_AFTER: u32 = 3;
 
 /// Every strategy whose step can fade, by the key `Problem::strategy` gives.
-pub const STRATEGIES: &[&str] = &["take_ten", "near_double", "nine"];
+pub const STRATEGIES: &[&str] =
+    &["take_ten", "near_double", "nine", "parts_3", "parts_4", "parts_6", "parts_7", "parts_8", "parts_9"];
 
 /// The flat shapes Learn draws and asks about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -611,6 +616,7 @@ impl Problem {
             Kind::TakeFromTen { a, b, .. } => (a - b).to_string(),
             Kind::Doubles { a, b, .. } => (a + b).to_string(),
             Kind::Nine { a, op, .. } => apply(*a, *op, 9).to_string(),
+            Kind::SplitArray { rows, cols, .. } => (rows * cols).to_string(),
         }
     }
 
@@ -621,6 +627,14 @@ impl Problem {
             Kind::TakeFromTen { .. } => Some("take_ten"),
             Kind::Doubles { a, b, .. } if a != b => Some("near_double"),
             Kind::Nine { .. } => Some("nine"),
+            Kind::SplitArray { rows, .. } => Some(match rows {
+                3 => "parts_3",
+                4 => "parts_4",
+                6 => "parts_6",
+                7 => "parts_7",
+                8 => "parts_8",
+                _ => "parts_9",
+            }),
             _ => None,
         }
     }
@@ -629,14 +643,21 @@ impl Problem {
     pub fn is_faded(&self) -> bool {
         matches!(
             self.kind,
-            Kind::TakeFromTen { faded: true, .. } | Kind::Doubles { faded: true, .. } | Kind::Nine { faded: true, .. }
+            Kind::TakeFromTen { faded: true, .. }
+                | Kind::Doubles { faded: true, .. }
+                | Kind::Nine { faded: true, .. }
+                | Kind::SplitArray { faded: true, .. }
         )
     }
 
-    /// Boxes the page draws for this problem: the answer, and a faded step.
+    /// Boxes the page draws for this problem: the answer, after any faded
+    /// steps (a break-apart fact fades both of its part products).
     #[cfg(test)]
     pub fn blank_count(&self) -> usize {
-        1 + usize::from(self.is_faded())
+        match self.kind {
+            Kind::SplitArray { faded: true, .. } => 3,
+            _ => 1 + usize::from(self.is_faded()),
+        }
     }
 
     /// The old schoolbook a page is taken from, credited under the prompt.
@@ -846,6 +867,27 @@ impl Problem {
                 shown = if *faded { "left for the child to fill" } else { "printed" },
                 hint = if *op == Op::Add { "Add ten, then take one back" } else { "Take ten, then add one back" }
             ),
+            Kind::SplitArray { rows, cols, faded } => {
+                let (first, second, take) = split_of(*rows);
+                let (p1, p2) = (first * cols, second * cols);
+                format!(
+                    "the times fact {rows} x {cols} = ___ drawn as {rows} rows of {cols} dots, cut into {first} rows \
+                     and {second} {more} row{s}, labeled {first} x {cols} = {p1} and {second} x {cols} = {p2} \
+                     ({shown}); the child wrote the product in the box beside the fact (correct answer {expected}). \
+                     If a hint is needed: {hint}",
+                    more = if take { "crossed-out" } else { "more" },
+                    s = if second == 1 { "" } else { "s" },
+                    shown = if *faded { "the two part products left for the child to fill" } else { "both printed" },
+                    hint = match rows {
+                        3 => "Two groups, then one more group",
+                        4 => "Double it, then double again",
+                        6 => "Five groups, then one more group",
+                        7 => "Five groups, then two more groups",
+                        8 => "Four groups, then four more groups",
+                        _ => "Ten groups, then take one group away",
+                    }
+                )
+            }
         }
     }
 }
@@ -1039,12 +1081,11 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
             Doubles, ColumnSub, MakeTen, PlaceValue, CompareBars, SkipCount, Story],
         (Topic::Math, 4) => &[Array, Groups, TimesFacts, TakeFromTen, ColumnAdd, Equation, AddNine, BondChain, Share,
             ColumnSub, Doubles, PlaceValue, HundredWindow, DivideFacts, Bar, CompareBars, SkipCount, Story],
-        (Topic::Math, 5) => &[ColumnAdd, TimesFacts, MissingFactor, AddNine, ColumnSub, Groups, DivideFacts,
-            BondChain, Bar, CompareBars, HundredWindow, SkipCount, Story],
-        // Level 6 (the clamp ends here): level 5's activities until the
-        // strategy kinds join it.
-        (Topic::Math, _) => &[ColumnAdd, TimesFacts, MissingFactor, ColumnSub, Groups, DivideFacts, BondChain,
-            Bar, CompareBars, HundredWindow, SkipCount, Story],
+        (Topic::Math, 5) => &[ColumnAdd, TimesParts, TimesFacts, MissingFactor, AddNine, ColumnSub, Groups,
+            DivideFacts, BondChain, Bar, CompareBars, HundredWindow, SkipCount, Story],
+        // Level 6 (the clamp ends here): the 6 to 9 tables, by parts first.
+        (Topic::Math, _) => &[TimesParts, ColumnAdd, TimesFacts, MissingFactor, TimesParts, ColumnSub, DivideFacts,
+            Groups, BondChain, Bar, CompareBars, HundredWindow, Story],
         (Topic::Mix, 1) => &[Count, Bond, WriteNumbers, FindShape, Trace, Compare, DrawShape, CountShapes],
         (Topic::Mix, 2) => &[Bond, MakeTen, WriteNumbers, Equation, CountShapes, Trace, Doubles, BondChain,
             NameShape, Compare, NumberLine, ShapePattern, Bar, BridgeTen],
@@ -1053,11 +1094,12 @@ fn rotation(level: u8, topic: Topic) -> &'static [Activity] {
         (Topic::Mix, 4) => &[Array, ColumnAdd, Trace, TakeFromTen, Groups, TimesFacts, BondChain, AddNine,
             ShapeSides, ColumnSub, Doubles, PlaceValue, Share, HundredWindow, DivideFacts, CountShapes, Bar,
             CompareBars, SkipCount, Story, Copy],
-        (Topic::Mix, 5) => &[ColumnAdd, TimesFacts, Copy, AddNine, ColumnSub, MissingFactor, ShapeSides, Groups,
-            DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount, Story],
+        (Topic::Mix, 5) => &[ColumnAdd, TimesParts, TimesFacts, Copy, AddNine, ColumnSub, MissingFactor,
+            ShapeSides, Groups, DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount,
+            Story],
         // Level 6, as for Math above.
-        (Topic::Mix, _) => &[ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, ShapeSides, Groups,
-            DivideFacts, BondChain, Bar, CountShapes, CompareBars, HundredWindow, SkipCount, Story],
+        (Topic::Mix, _) => &[TimesParts, ColumnAdd, TimesFacts, Copy, ColumnSub, MissingFactor, TimesParts,
+            ShapeSides, DivideFacts, Groups, BondChain, Bar, CountShapes, CompareBars, HundredWindow, Story],
     }
 }
 
@@ -1098,6 +1140,7 @@ pub enum Activity {
     TakeFromTen,
     Doubles,
     AddNine,
+    TimesParts,
 }
 
 /// The skills picker's pages, each a list of strands of the curriculum, in
@@ -1133,6 +1176,7 @@ pub const SKILL_PAGES: &[&[(&str, &[Activity])]] = &[
                 Activity::Array,
                 Activity::Groups,
                 Activity::TimesFacts,
+                Activity::TimesParts,
                 Activity::Share,
                 Activity::MissingFactor,
                 Activity::DivideFacts,
@@ -1209,6 +1253,7 @@ impl Activity {
             TakeFromTen => &[TakeFromTen],
             Doubles => &[Doubles],
             AddNine => &[AddNine],
+            TimesParts => &[TimesParts],
         }
     }
 
@@ -1252,6 +1297,7 @@ impl Activity {
             TakeFromTen => "TAKE FROM TEN",
             Doubles => "DOUBLES",
             AddNine => "ADD OR TAKE 9",
+            TimesParts => "TIMES BY PARTS",
         }
     }
 }
@@ -1334,6 +1380,7 @@ fn page_prompt(act: Activity, n: usize) -> &'static str {
         TakeFromTen => "TAKE IT FROM THE TEN",
         Doubles => "USE A DOUBLE",
         AddNine => "USE TEN, THEN ONE BACK",
+        TimesParts => "BREAK IT INTO FACTS YOU KNOW",
     }
 }
 
@@ -1668,6 +1715,15 @@ fn deal(act: Activity, level: u8, rng: &mut Rng, earned: &[&str]) -> Problem {
                 Problem { kind: Kind::Nine { a, op: Op::Sub, faded: faded("nine") }, prompt: "TAKE 10, THEN ADD 1 BACK" }
             }
         }
+        Activity::TimesParts => {
+            // The 3s, 4s and 6s first; level 6 brings the 6s to the 9s.
+            let tables: &[u32] = if level <= 5 { &[3, 4, 6] } else { &[6, 7, 8, 9] };
+            let rows = tables[rng.range(0, tables.len() as u32 - 1) as usize];
+            let cols = rng.range(2, 9);
+            let key = Problem { kind: Kind::SplitArray { rows, cols, faded: false }, prompt: "" }.strategy();
+            let faded = key.is_some_and(faded);
+            Problem { kind: Kind::SplitArray { rows, cols, faded }, prompt: "BREAK IT INTO FACTS YOU KNOW" }
+        }
         Activity::DrawShape => {
             use Shape::*;
             let pool: &[Shape] = if level <= 2 { &[Circle, Triangle, Square, Rectangle] } else { &[Triangle, Square, Rectangle, Pentagon, Hexagon] };
@@ -1678,13 +1734,27 @@ fn deal(act: Activity, level: u8, rng: &mut Rng, earned: &[&str]) -> Problem {
 }
 
 /// The times table a fact comes from, in Singapore's Primary 2 order: 2, 5,
-/// and 10 first, then 3 and 4 join them at level 5. Level 6 keeps level 5's
-/// tables until the break-apart facts teach 6 to 9.
+/// and 10 first, then 3 and 4 join them at level 5, and 6 to 9 at level 6,
+/// where TIMES BY PARTS teaches them.
 fn times_table(level: u8, rng: &mut Rng) -> u32 {
     match level {
         ..=4 => [2, 5, 10][rng.range(0, 2) as usize],
         5 => [2, 3, 4, 5, 10][rng.range(0, 4) as usize],
-        _ => [2, 3, 4, 5, 10][rng.range(0, 4) as usize],
+        _ => rng.range(2, 10),
+    }
+}
+
+/// How TIMES BY PARTS breaks each table: the rows of the first part, the
+/// rows of the second, and whether the second is taken away (the 9s are ten
+/// groups less one). The child knows both parts' facts already.
+pub fn split_of(table: u32) -> (u32, u32, bool) {
+    match table {
+        3 => (2, 1, false),
+        4 => (2, 2, false),
+        6 => (5, 1, false),
+        7 => (5, 2, false),
+        8 => (4, 4, false),
+        _ => (10, 1, true),
     }
 }
 
@@ -1876,6 +1946,7 @@ mod tests {
                             | (Kind::TakeFromTen { .. }, Activity::TakeFromTen)
                             | (Kind::Doubles { .. }, Activity::Doubles)
                             | (Kind::Nine { .. }, Activity::AddNine)
+                            | (Kind::SplitArray { .. }, Activity::TimesParts)
                     );
                     assert!(same, "skill {act:?} at level {level} dealt {:?}", p.kind);
                 }
@@ -1894,7 +1965,7 @@ mod tests {
         for (i, a) in skills.iter().enumerate() {
             assert!(!skills[..i].contains(a), "{a:?} sits in two skill groups");
         }
-        assert_eq!(skills.len(), 32, "every math activity has a box");
+        assert_eq!(skills.len(), 33, "every math activity has a box");
     }
 
     #[test]
@@ -2032,7 +2103,8 @@ mod tests {
                         | Kind::ShapeSides { .. } | Kind::CountShapes { .. } | Kind::ShapePattern { .. }
                         | Kind::DrawShape { .. } | Kind::NameShape { .. } | Kind::FindShape { .. }
                         | Kind::QuickSum { .. } | Kind::Story { .. } | Kind::Copy { .. }
-                        | Kind::TakeFromTen { .. } | Kind::Doubles { .. } | Kind::Nine { .. });
+                        | Kind::TakeFromTen { .. } | Kind::Doubles { .. } | Kind::Nine { .. }
+                        | Kind::SplitArray { .. });
                     if solo_only {
                         assert_eq!(set.items.len(), 1, "{:?} needs the whole page", set.items[0].kind);
                     } else {
@@ -2158,7 +2230,7 @@ mod tests {
 
     #[test]
     fn times_facts_come_from_the_level_tables_and_division_is_exact() {
-        for (level, tables) in [(4u8, vec![2u32, 5, 10]), (5, vec![2, 3, 4, 5, 10]), (6, vec![2, 3, 4, 5, 10])] {
+        for (level, tables) in [(4u8, vec![2u32, 5, 10]), (5, vec![2, 3, 4, 5, 10]), (6, (2..=10).collect())] {
             for kind in dealt(level, Activity::TimesFacts, 200) {
                 let Kind::Equation { a, op: Op::Mul, b } = kind else { panic!("{kind:?}") };
                 assert!(tables.contains(&a) || tables.contains(&b), "{a} x {b} is off the level {level} tables");
@@ -2527,5 +2599,41 @@ mod tests {
             assert!(!has(1, topic, Activity::Doubles) && !has(2, topic, Activity::AddNine));
         }
         assert_eq!(skill_place(Activity::TakeFromTen).map(|(page, _)| page), Some(0), "SMART STRATEGIES is on page 1");
+    }
+
+    #[test]
+    fn times_by_parts_breaks_three_four_six_then_six_to_nine() {
+        let mut seen = std::collections::BTreeSet::new();
+        for level in 1..=MAX_LEVEL {
+            for kind in dealt(level, Activity::TimesParts, 300) {
+                let Kind::SplitArray { rows, cols, faded } = kind else { panic!("{kind:?}") };
+                let tables: &[u32] = if level <= 5 { &[3, 4, 6] } else { &[6, 7, 8, 9] };
+                assert!(tables.contains(&rows), "level {level}: the {rows}s");
+                assert!((2..=9).contains(&cols) && !faded);
+                if level == MAX_LEVEL {
+                    seen.insert(rows);
+                }
+                let (first, second, take) = split_of(rows);
+                let parts = if take { first - second } else { first + second };
+                assert_eq!(parts, rows, "the {rows}s break into {first} and {second}");
+                assert!([1, 2, 4, 5, 10].contains(&first) && [1, 2, 4].contains(&second), "parts are known facts");
+                let p = Problem { kind, prompt: "" };
+                assert_eq!(p.expected(), (rows * cols).to_string());
+                assert!(STRATEGIES.contains(&p.strategy().unwrap()));
+                assert!(p.brief().contains("If a hint is needed"), "{}", p.brief());
+            }
+        }
+        assert_eq!(seen.into_iter().collect::<Vec<_>>(), vec![6, 7, 8, 9]);
+    }
+
+    #[test]
+    fn each_table_fades_on_its_own() {
+        let mut rng = Rng::new(9);
+        for _ in 0..100 {
+            let p = deal(Activity::TimesParts, 6, &mut rng, &["parts_7"]);
+            let Kind::SplitArray { rows, faded, .. } = p.kind else { panic!() };
+            assert_eq!(faded, rows == 7, "only the 7s were earned");
+            assert_eq!(p.blank_count(), if faded { 3 } else { 1 });
+        }
     }
 }
