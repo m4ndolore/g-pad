@@ -12,7 +12,7 @@ use crate::fb::{BBox, SCREEN_H, SCREEN_W};
 use crate::script;
 use crate::surface::{Surface, BLACK, FADED, WHITE};
 
-use super::problems::{Blank, Chain, Kind, Op, Set, Shape, SCENE_CELLS, SKIP_SHOWN};
+use super::problems::{Blank, Chain, Kind, Op, Set, Shape, UnitAsk, SCENE_CELLS, SKIP_SHOWN};
 
 const W: usize = SCREEN_W;
 const H: usize = SCREEN_H;
@@ -221,6 +221,14 @@ pub fn draw(surf: &mut Surface, ui_font: &FontRef, set: &Set, header: &Header) -
                 choices = draw_quick_sum(surf, ui_font, *a, *op, *b, options);
                 vec![span(&choices)]
             }
+            Kind::NameFraction { parts, circle, options } => {
+                choices = draw_name_fraction(surf, ui_font, *parts, *circle, options);
+                vec![span(&choices)]
+            }
+            Kind::UnitBars { units, value, ask, names, thing, faded } => {
+                draw_unit_bars(surf, ui_font, *units, *value, *ask, *names, thing, *faded)
+            }
+            Kind::FractionOf { num, den, whole } => vec![draw_fraction_of(surf, ui_font, *num, *den, *whole)],
             // The strategies: the answer box, after a faded step's box.
             Kind::TakeFromTen { a, b, faded } => draw_take_from_ten(surf, ui_font, *a, *b, *faded),
             Kind::Doubles { a, b, faded } => draw_doubles(surf, ui_font, *a, *b, *faded),
@@ -278,6 +286,164 @@ fn draw_name_shape(surf: &mut Surface, font: &FontRef, shape: Shape, options: &[
         .zip(options)
         .map(|(&(x, y, w, h), o)| label_box(surf, font, o.name(), x, y, w, h))
         .collect()
+}
+
+/// A bar or a circle in `parts` equal parts, the first shaded, and its
+/// fraction to tick among three.
+fn draw_name_fraction(surf: &mut Surface, font: &FontRef, parts: u32, circle: bool, options: &[u32; 3]) -> Vec<BBox> {
+    let (cx, cy) = ((W / 2) as i32, (H * 34 / 100) as i32);
+    if circle {
+        let r = (H * 12 / 100) as i32;
+        shade_sector(surf, cx, cy, r, parts);
+        ring(surf, cx, cy, r, 5, BLACK);
+        for k in 0..parts {
+            let a = -std::f32::consts::FRAC_PI_2 + k as f32 * std::f32::consts::TAU / parts as f32;
+            line(surf, cx, cy, cx + (a.cos() * r as f32) as i32, cy + (a.sin() * r as f32) as i32, 4, BLACK);
+        }
+    } else {
+        let (w, h) = ((W * 64 / 100) as i32, (H * 9 / 100) as i32);
+        let x0 = cx - w / 2;
+        shade_rect(surf, x0, cy - h / 2, w / parts as i32, h);
+        rect_outline(surf, x0, cy - h / 2, w, h, 5, BLACK);
+        for k in 1..parts as i32 {
+            let x = x0 + k * w / parts as i32;
+            line(surf, x, cy - h / 2, x, cy + h / 2, 4, BLACK);
+        }
+    }
+    choice_row((H * 54 / 100) as i32, (H * 10 / 100) as i32)
+        .iter()
+        .zip(options)
+        .map(|(&(x, y, w, h), o)| {
+            rect_outline(surf, x, y, w, h, 5, BLACK);
+            print_tight_centered(surf, font, &format!("1/{o}"), 100.0, x + w / 2, y + h / 2, BLACK);
+            let mut bb = BBox::empty();
+            bb.add(x, y, 0);
+            bb.add(x + w, y + h, 0);
+            bb
+        })
+        .collect()
+}
+
+/// Gray in a rectangle: the shaded part of a fraction bar.
+fn shade_rect(surf: &mut Surface, x: i32, y: i32, w: i32, h: i32) {
+    surf.fill_rect(x.max(0) as usize, y.max(0) as usize, w.max(0) as usize, h.max(0) as usize, FADED);
+}
+
+/// Gray in the first of `parts` equal sectors of a circle, clockwise from
+/// twelve o'clock.
+fn shade_sector(surf: &mut Surface, cx: i32, cy: i32, r: i32, parts: u32) {
+    let span = std::f32::consts::TAU / parts as f32;
+    for y in -r..=r {
+        for x in -r..=r {
+            if x * x + y * y > r * r {
+                continue;
+            }
+            // Angle clockwise from straight up, in 0..TAU.
+            let a = (x as f32).atan2(-y as f32).rem_euclid(std::f32::consts::TAU);
+            if a < span {
+                surf.put_px(cx + x, cy + y, FADED);
+            }
+        }
+    }
+}
+
+/// Unit bars for "times as many": the sentence, then the small bar of one
+/// unit over the big bar of `units` units on the same unit width, names to
+/// the left. What is known is labeled; the answer box sits under the bars.
+/// A two-step ask prints one unit's value over the small bar, or leaves a
+/// box there once `faded`.
+#[allow(clippy::too_many_arguments)]
+fn draw_unit_bars(surf: &mut Surface, font: &FontRef, units: u32, value: u32, ask: UnitAsk, names: [&str; 2],
+    thing: &str, faded: bool) -> Vec<BBox> {
+    use super::problems::unit_sentence;
+    let px = 48.0;
+    let mut y = (H * 20 / 100) as i32;
+    for row in script::wrap(font, &unit_sentence(units, value, ask, names, thing), px, (W - 2 * MARGIN) as f32) {
+        print(surf, font, &row, px, MARGIN, y as usize, BLACK);
+        y += (px * 1.4) as i32;
+    }
+
+    let (bw, bh) = box_size();
+    let (sw, sh) = (bw * 3 / 5, bh / 2);
+    let name_w = (W * 16 / 100) as i32;
+    let x0 = MARGIN as i32 + name_w;
+    let unit = ((W - MARGIN) as i32 - x0 - (W * 8 / 100) as i32) / 5;
+    let bar_h = (H * 5 / 100) as i32;
+    // The small bar sits under the sentence with room above it for one
+    // unit's value or its box.
+    let small_y = (y + 20 + sh + 30).max((H * 33 / 100) as i32);
+    let big_y = small_y + bar_h + (H * 4 / 100) as i32;
+    for (name, n, top) in [(names[0], 1, small_y), (names[1], units as i32, big_y)] {
+        print_tight_at(surf, font, name, 44.0, MARGIN as i32, top + bar_h / 2, BLACK);
+        rect_outline(surf, x0, top, n * unit, bar_h, 4, BLACK);
+        for k in 1..n {
+            line(surf, x0 + k * unit, top, x0 + k * unit, top + bar_h, 3, BLACK);
+        }
+    }
+
+    // What the sentence gives: one unit (over the small bar), or the big
+    // bar's total (bracketed under it).
+    let whole = units * value;
+    let over_small = small_y - 44;
+    let mut steps = Vec::new();
+    match ask {
+        UnitAsk::Whole => print_tight_centered(surf, font, &value.to_string(), 52.0, x0 + unit / 2, over_small, BLACK),
+        UnitAsk::Unit => {}
+        UnitAsk::Total | UnitAsk::More => {
+            if faded {
+                steps.push(answer_box(surf, x0 + unit / 2 - sw / 2, small_y - 14 - sh, sw, sh));
+            } else {
+                print_tight_centered(surf, font, &value.to_string(), 52.0, x0 + unit / 2, over_small, BLACK);
+            }
+        }
+    }
+    if ask != UnitAsk::Whole {
+        let under = big_y + bar_h + 22;
+        let x1 = x0 + units as i32 * unit;
+        line(surf, x0, under, x1, under, 3, BLACK);
+        line(surf, x0, under - 12, x0, under, 3, BLACK);
+        line(surf, x1, under - 12, x1, under, 3, BLACK);
+        print_tight_centered(surf, font, &whole.to_string(), 52.0, (x0 + x1) / 2, under + 44, BLACK);
+    }
+
+    // The answer row clears the total's label under the big bar.
+    let cy = (big_y + bar_h + 100 + bh * 2 / 5 + 40).min(feedback_y() - 30 - bh * 2 / 5);
+    let (lead, tail) = match ask {
+        UnitAsk::Whole => (format!("{} HAS ", names[1]), String::new()),
+        UnitAsk::Unit => (format!("{} HAS ", names[0]), String::new()),
+        UnitAsk::Total => ("IN ALL ".to_string(), String::new()),
+        UnitAsk::More => (format!("{} HAS ", names[1]), " MORE".to_string()),
+    };
+    steps.push(equation_with_box_sized(surf, font, &lead, &tail, cy, (64.0, bw, bh * 4 / 5)));
+    steps
+}
+
+/// `num/den of whole = [ ]` over a bar of `whole` cut into `den` equal
+/// parts, `num` of them shaded and bracketed; the whole bracketed above.
+fn draw_fraction_of(surf: &mut Surface, font: &FontRef, num: u32, den: u32, whole: u32) -> BBox {
+    let answer = equation_with_box(surf, font, &format!("{num}/{den} of {whole} = "), "", (H * 25 / 100) as i32);
+    let (w, h) = ((W * 76 / 100) as i32, (H * 8 / 100) as i32);
+    let x0 = (W as i32 - w) / 2;
+    let top = (H * 44 / 100) as i32;
+    let part = w / den as i32;
+    shade_rect(surf, x0, top, part * num as i32, h);
+    rect_outline(surf, x0, top, w, h, 5, BLACK);
+    for k in 1..den as i32 {
+        line(surf, x0 + k * part, top, x0 + k * part, top + h, 4, BLACK);
+    }
+    // The whole, bracketed above the bar.
+    let over = top - 24;
+    line(surf, x0, over, x0 + w, over, 3, BLACK);
+    line(surf, x0, over, x0, over + 12, 3, BLACK);
+    line(surf, x0 + w, over, x0 + w, over + 12, 3, BLACK);
+    print_tight_centered(surf, font, &whole.to_string(), 56.0, x0 + w / 2, over - 44, BLACK);
+    // The shaded parts, bracketed below with no number: that is the answer.
+    let under = top + h + 24;
+    let x1 = x0 + part * num as i32;
+    line(surf, x0, under, x1, under, 3, BLACK);
+    line(surf, x0, under - 12, x0, under, 3, BLACK);
+    line(surf, x1, under - 12, x1, under, 3, BLACK);
+    answer
 }
 
 /// A sum with a question mark for its answer, and three answers to tick.
@@ -2164,7 +2330,7 @@ mod tests {
 
     #[test]
     fn a_faded_strategy_step_is_its_own_box_clear_of_the_answers_crop() {
-        use crate::learn::problems::{Kind, Op, Problem};
+        use crate::learn::problems::{Kind, Op, Problem, UnitAsk};
         let font = ui_font();
         let kinds = |faded| {
             vec![
@@ -2182,6 +2348,8 @@ mod tests {
                 Kind::SplitArray { rows: 8, cols: 9, faded },
                 Kind::SplitArray { rows: 9, cols: 9, faded },
                 Kind::SplitArray { rows: 9, cols: 2, faded },
+                Kind::UnitBars { units: 5, value: 10, ask: UnitAsk::Total, names: ["LILY", "ZOE"], thing: "STICKERS", faded },
+                Kind::UnitBars { units: 2, value: 3, ask: UnitAsk::More, names: ["MAX", "MIA"], thing: "MARBLES", faded },
             ]
         };
         for faded in [false, true] {
@@ -2208,7 +2376,8 @@ mod tests {
                 }
                 for step in &map.blanks[..map.blanks.len() - 1] {
                     let step = *step;
-                    assert!(step.y0 - answer.y1 >= 120, "{kind:?}: the step must sit a row below the answer");
+                    let gap = (step.y0 - answer.y1).max(answer.y0 - step.y1);
+                    assert!(gap >= 120, "{kind:?}: the step must sit a row away from the answer");
                     // A child's digit filling the step box, edge to edge.
                     let mut ink = crate::ink::Ink::new();
                     for x in (step.x0..=step.x1).step_by(8) {
@@ -2229,5 +2398,40 @@ mod tests {
         let (_buf, mut surf) = page();
         let p = Problem { kind: Kind::Doubles { a: 4, b: 4, faded: false }, prompt: "TEST" };
         assert_eq!(draw(&mut surf, &font, &solo(p), &Header::plain(2, 0, 0)).blanks.len(), 1);
+    }
+
+    #[test]
+    fn fraction_pages_draw_their_boxes() {
+        use crate::learn::problems::{Kind, Problem, UnitAsk};
+        let font = ui_font();
+        for circle in [false, true] {
+            for parts in 2..=4 {
+                let (_buf, mut surf) = page();
+                let p = Problem { kind: Kind::NameFraction { parts, circle, options: [4, 2, 3] }, prompt: "TEST" };
+                let map = draw(&mut surf, &font, &solo(p.clone()), &Header::plain(4, 0, 0));
+                assert_eq!(map.choices.len(), 3, "three fractions to tick");
+                for (i, a) in map.choices.iter().enumerate() {
+                    assert!(dark_in(&surf, a) > 0);
+                    for b in &map.choices[i + 1..] {
+                        assert!(a.x1 < b.x0 || b.x1 < a.x0, "tick boxes overlap");
+                    }
+                }
+                assert!(p.choice_answer().is_some());
+            }
+        }
+        for (num, den, whole) in [(1, 2, 4), (1, 4, 24), (3, 5, 30), (2, 3, 6)] {
+            let (_buf, mut surf) = page();
+            let p = Problem { kind: Kind::FractionOf { num, den, whole }, prompt: "TEST" };
+            let map = draw(&mut surf, &font, &solo(p), &Header::plain(5, 0, 0));
+            assert_eq!(map.blanks.len(), 1);
+            assert_eq!(dark_in(&surf, &map.answer), 0, "the answer box starts empty");
+        }
+        for ask in [UnitAsk::Whole, UnitAsk::Unit] {
+            let (_buf, mut surf) = page();
+            let kind = Kind::UnitBars { units: 5, value: 10, ask, names: ["LILY", "ANA"], thing: "STAMPS", faded: false };
+            let map = draw(&mut surf, &font, &solo(Problem { kind, prompt: "TEST" }), &Header::plain(5, 0, 0));
+            assert_eq!(map.blanks.len(), 1);
+            assert!(map.answer.y1 < feedback_y());
+        }
     }
 }
