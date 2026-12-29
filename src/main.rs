@@ -583,6 +583,9 @@ fn learn_sheets(dir: &str) -> i32 {
             ("fraction-name", Activity::NameFraction, 4),
             ("fraction-of-5", Activity::FractionOf, 5),
             ("fraction-of-6", Activity::FractionOf, 6),
+            ("count-smart-2", Activity::CountSmart, 2),
+            ("count-smart-3", Activity::CountSmart, 3),
+            ("count-smart-4", Activity::CountSmart, 4),
         ] {
             for (form, earned) in [("printed", &[][..]), ("faded", STRATEGIES)] {
                 let mut rng = learn::problems::Rng::new(5 + level as u32);

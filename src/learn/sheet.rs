@@ -229,6 +229,7 @@ pub fn draw(surf: &mut Surface, ui_font: &FontRef, set: &Set, header: &Header) -
                 draw_unit_bars(surf, ui_font, *units, *value, *ask, *names, thing, *faded)
             }
             Kind::FractionOf { num, den, whole } => vec![draw_fraction_of(surf, ui_font, *num, *den, *whole)],
+            Kind::SmartCount { full, extra, ringed, gaps } => vec![draw_smart_count(surf, *full, *extra, *ringed, *gaps)],
             // The strategies: the answer box, after a faded step's box.
             Kind::TakeFromTen { a, b, faded } => draw_take_from_ten(surf, ui_font, *a, *b, *faded),
             Kind::Doubles { a, b, faded } => draw_doubles(surf, ui_font, *a, *b, *faded),
@@ -416,6 +417,51 @@ fn draw_unit_bars(surf: &mut Surface, font: &FontRef, units: u32, value: u32, as
     };
     steps.push(equation_with_box_sized(surf, font, &lead, &tail, cy, (64.0, bw, bh * 4 / 5)));
     steps
+}
+
+/// Dots in rows of five, two rows to a ten, tens side by side, then the
+/// extra dots on a row of their own; the answer box below. With `gaps` the
+/// tens are drawn as ten-frames and a gap is an empty cell; `ringed` boxes
+/// each row of five.
+fn draw_smart_count(surf: &mut Surface, full: u32, extra: u32, ringed: bool, gaps: u64) -> BBox {
+    let cell = (W * 15 / 200) as i32;
+    let frame_w = 5 * cell;
+    let tens = full.div_ceil(2) as i32;
+    let across = tens.min(2);
+    let x_start = (W as i32 - (across * frame_w + (across - 1) * cell / 2)) / 2;
+    let y_start = (H * 24 / 100) as i32;
+    let line_h = 2 * cell + cell / 2;
+    let r = cell * 30 / 100;
+    for row in 0..full as i32 {
+        let ten = row / 2;
+        let fx = x_start + (ten % 2) * (frame_w + cell / 2);
+        let fy = y_start + (ten / 2) * line_h + (row % 2) * cell;
+        if gaps != 0 {
+            rect_outline(surf, fx, fy, frame_w, cell, 3, BLACK);
+            for c in 1..5 {
+                line(surf, fx + c * cell, fy, fx + c * cell, fy + cell, 2, BLACK);
+            }
+        } else if ringed {
+            rect_outline(surf, fx + cell / 8, fy + cell / 8, frame_w - cell / 4, cell - cell / 4, 3, BLACK);
+        }
+        for c in 0..5 {
+            if gaps & (1 << (row * 5 + c)) == 0 {
+                surf.stamp(fx + c * cell + cell / 2, fy + cell / 2, r, BLACK);
+            }
+        }
+    }
+    let lines = (tens + 1) / 2;
+    let mut bottom = y_start + lines * line_h - cell / 2;
+    if extra > 0 {
+        let fy = y_start + lines * line_h;
+        for c in 0..extra as i32 {
+            surf.stamp(x_start + c * cell + cell / 2, fy + cell / 2, r, BLACK);
+        }
+        bottom = fy + cell;
+    }
+    let (_, bh) = box_size();
+    let cy = (bottom + 70 + bh / 2).min(feedback_y() - 30 - bh / 2);
+    answer_box_centered(surf, (W / 2) as i32, cy)
 }
 
 /// `num/den of whole = [ ]` over a bar of `whole` cut into `den` equal
@@ -2431,6 +2477,21 @@ mod tests {
             let kind = Kind::UnitBars { units: 5, value: 10, ask, names: ["LILY", "ANA"], thing: "STAMPS", faded: false };
             let map = draw(&mut surf, &font, &solo(Problem { kind, prompt: "TEST" }), &Header::plain(5, 0, 0));
             assert_eq!(map.blanks.len(), 1);
+            assert!(map.answer.y1 < feedback_y());
+        }
+    }
+
+    #[test]
+    fn count_smart_keeps_its_dots_clear_of_the_answer_box() {
+        use crate::learn::problems::{Kind, Problem};
+        let font = ui_font();
+        let full_gaps = (1u64 << 40) - 1 - 0b1000_0001; // every cell but two
+        for (full, extra, ringed, gaps) in [(2, 1, true, 0), (3, 4, true, 0), (4, 4, false, 0), (8, 0, false, 0b1011), (8, 0, false, !full_gaps & ((1 << 40) - 1)), (4, 0, false, 1)] {
+            let (_buf, mut surf) = page();
+            let p = Problem { kind: Kind::SmartCount { full, extra, ringed, gaps }, prompt: "TEST" };
+            let map = draw(&mut surf, &font, &solo(p), &Header::plain(3, 0, 0));
+            assert_eq!(map.blanks.len(), 1);
+            assert_eq!(dark_in(&surf, &map.answer), 0, "dots inside the answer box");
             assert!(map.answer.y1 < feedback_y());
         }
     }
